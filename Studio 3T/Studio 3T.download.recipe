@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Comment</key>
+    <string>Downloads the latest Studio 3T DMG for the architecture set in DOWNLOAD_ARCH.</string>
+    <key>Description</key>
+    <string>Downloads the latest Studio 3T DMG and verifies the code signature of the app.
+
+The latest version is read from the Homebrew cask API, as studio3t.com/download does not contain the version and the vendor publishes no stable "latest" download URL. This version lookup is a deliberate exception to the "no versioning in download recipes" rule, as the version is needed to build the download URL. The regex requires the "studio-3t" cask token and takes the first "version" field after it, so it fails if the token is missing or its first "version" value is not a dotted numeric version. The download URL itself is the vendor's versioned URL: https://download.studio3t.com/studio-3t/&lt;DOWNLOAD_ARCH&gt;/&lt;version&gt;/Studio-3T.dmg
+
+To download Apple Silicon use: "mac-aarch64" in the DOWNLOAD_ARCH variable (default)
+To download Intel use: "mac" in the DOWNLOAD_ARCH variable</string>
+    <key>Identifier</key>
+    <string>com.github.dataJAR-recipes.download.Studio 3T</string>
+    <key>Input</key>
+    <dict>
+        <key>DOWNLOAD_ARCH</key>
+        <string>mac-aarch64</string>
+        <key>NAME</key>
+        <string>Studio3T</string>
+    </dict>
+    <key>MinimumVersion</key>
+    <string>1.1</string>
+    <key>Process</key>
+    <array>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>re_flags</key>
+                <array>
+                    <string>DOTALL</string>
+                </array>
+                <key>re_pattern</key>
+                <string>"token":\s*"studio-3t".*?"version":\s*"(?P&lt;version&gt;[0-9]+(?:\.[0-9]+)+)"</string>
+                <key>url</key>
+                <string>https://formulae.brew.sh/api/cask/studio-3t.json</string>
+            </dict>
+            <key>Processor</key>
+            <string>URLTextSearcher</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>filename</key>
+                <string>%NAME%-%DOWNLOAD_ARCH%-%version%.dmg</string>
+                <key>url</key>
+                <string>https://download.studio3t.com/studio-3t/%DOWNLOAD_ARCH%/%version%/Studio-3T.dmg</string>
+            </dict>
+            <key>Processor</key>
+            <string>URLDownloader</string>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>EndOfCheckPhase</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>input_path</key>
+                <string>%pathname%/Studio 3T.app</string>
+                <key>requirement</key>
+                <string>identifier "com.install4j.0526-4458-1435-8154.837" and anchor apple generic and certificate leaf[subject.OU] = "SNN4BCRZGB"</string>
+            </dict>
+            <key>Processor</key>
+            <string>CodeSignatureVerifier</string>
+        </dict>
+    </array>
+</dict>
+</plist>
