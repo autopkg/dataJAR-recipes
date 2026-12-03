@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Description</key>
-    <string>Downloads the latest version of Sawgrass Print Studio.</string>
+    <string>Downloads the latest version of Sawgrass Print Studio (formerly Sawgrass Print Utility).</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.download.Sawgrass Print Utility</string>
     <key>Input</key>

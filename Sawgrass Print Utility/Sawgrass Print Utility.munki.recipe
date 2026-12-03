@@ -42,15 +42,19 @@ old_app="/Applications/Sawgrass Print Utility.app"
 new_app="/Applications/Sawgrass Print Studio.app"
 bundle_id="com.sawgrass.printmate"
 
+# The cleanup is deliberately best-effort: the new app is already installed, so a skipped
+# or failed removal is logged to stderr and never fails the install.
 if [[ -d "$old_app" &amp;&amp; -d "$new_app" ]]; then
     old_id=$(/usr/bin/defaults read "$old_app/Contents/Info" CFBundleIdentifier 2&gt;/dev/null)
     new_id=$(/usr/bin/defaults read "$new_app/Contents/Info" CFBundleIdentifier 2&gt;/dev/null)
     if [[ "$old_id" == "$bundle_id" &amp;&amp; "$new_id" == "$bundle_id" ]]; then
         echo "Removing old app: $old_app"
-        /bin/rm -rf "$old_app" || echo "Could not remove $old_app"
+        /bin/rm -rf "$old_app" || echo "Could not remove $old_app" &gt;&amp;2
     else
-        echo "Not removing $old_app: unexpected bundle ID (old: '$old_id', new: '$new_id')"
+        echo "Not removing $old_app: unexpected or unreadable bundle ID (old: '$old_id', new: '$new_id')" &gt;&amp;2
     fi
+elif [[ -d "$old_app" ]]; then
+    echo "Not removing $old_app: $new_app not found" &gt;&amp;2
 fi
 exit 0</string>
             <key>unattended_install</key>
