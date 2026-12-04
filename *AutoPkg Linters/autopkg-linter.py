@@ -36,6 +36,10 @@ Usage:
         /usr/local/autopkg/python autopkg-linter.py
             --linters 3,6,8 /path/to/recipes
 
+    Run on specific recipes only (e.g. from a pre-commit hook):
+        /usr/local/autopkg/python autopkg-linter.py
+            --linters 3,6,8 --files A/A.munki.recipe B/B.download.recipe
+
     Interactive mode:
         /usr/local/autopkg/python autopkg-linter.py
 """
@@ -54,7 +58,7 @@ from typing import NoReturn
 if (_LINTERS_DIR := os.path.dirname(
         os.path.abspath(__file__))) not in sys.path:
     sys.path.insert(0, _LINTERS_DIR)
-from linter_common import verify_environment
+from linter_common import set_only_files, verify_environment
 
 # (number, name, directory, script_file, description)
 LinterInfo = tuple[int, str, str, str, str]
@@ -574,7 +578,23 @@ def command_line_mode(args: argparse.Namespace) -> None:
         print("Error: No linters found")
         sys.exit(1)
 
-    recipe_dir = os.path.abspath(args.recipe_dir)
+    if args.files and args.all:
+        print("Error: --all can't be used with --files, because "
+              "DeprecatedRecipeMover works on the whole directory. "
+              "Choose linters with --linters")
+        sys.exit(1)
+
+    if args.files:
+        missing = [f for f in args.files if not os.path.isfile(f)]
+        if missing:
+            print(f"Error: not a file: {', '.join(missing)}")
+            sys.exit(1)
+        only_files = set_only_files(args.files)
+        recipe_dir = os.path.commonpath(
+            [os.path.dirname(f) for f in only_files]
+        )
+    else:
+        recipe_dir = os.path.abspath(args.recipe_dir)
     if not os.path.isdir(recipe_dir):
         print(
             f"Error: '{recipe_dir}' is not a "
@@ -599,16 +619,28 @@ def command_line_mode(args: argparse.Namespace) -> None:
         print("Use --help for usage information")
         sys.exit(1)
 
+    if args.files and any(
+            linter[1] == "DeprecatedRecipeMover"
+            for linter in selected_linters):
+        print("Error: DeprecatedRecipeMover works on the whole "
+              "directory, so it can't be used with --files")
+        sys.exit(1)
+
     print("AutoPkg Recipe Linter Suite")
     print("=" * 70)
     count = len(selected_linters)
+    target = (f"{len(only_files)} file(s)" if args.files
+              else recipe_dir)
     print(
-        f"Running {count} linter(s) on: {recipe_dir}"
+        f"Running {count} linter(s) on: {target}"
     )
 
-    _run_and_summarize(
-        selected_linters, recipe_dir, 'bulk'
-    )
+    try:
+        _run_and_summarize(
+            selected_linters, recipe_dir, 'bulk'
+        )
+    finally:
+        set_only_files(None)
 
 
 def main() -> None:
@@ -666,6 +698,16 @@ Available Linters:
     )
 
     parser.add_argument(
+        '--files',
+        nargs='+',
+        metavar='RECIPE',
+        help=(
+            'Only lint these recipe files instead of a whole '
+            'directory. Give this option last'
+        )
+    )
+
+    parser.add_argument(
         '--list',
         action='store_true',
         help='List available linters and exit'
@@ -688,10 +730,14 @@ Available Linters:
     if len(sys.argv) == 1:
         interactive_mode()
     else:
-        if not args.recipe_dir:
+        if not args.recipe_dir and not args.files:
             parser.error(
-                "recipe_dir is required when "
+                "recipe_dir or --files is required when "
                 "using --all or --linters"
+            )
+        if args.recipe_dir and args.files:
+            parser.error(
+                "give either recipe_dir or --files, not both"
             )
         command_line_mode(args)
 

@@ -19,7 +19,7 @@ import yaml
 if (_LINTERS_DIR := os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))) not in sys.path:
     sys.path.insert(0, _LINTERS_DIR)
-from linter_common import clean_path, verify_environment
+from linter_common import clean_path, find_recipes, verify_environment
 
 
 def check_plist_pkginfo(content: str) -> list[tuple[str, int]]:
@@ -227,7 +227,7 @@ def _find_munki_recipes(recipe_dir: str) -> list[Path]:
     """
     recipe_paths = []
     for ext in ['*.recipe', '*.recipe.plist', '*.recipe.yaml']:
-        recipe_paths.extend(Path(recipe_dir).rglob(ext))
+        recipe_paths.extend(find_recipes(recipe_dir, ext))
 
     # Filter for .munki recipes only
     return [p for p in recipe_paths if '.munki' in p.name.lower()]

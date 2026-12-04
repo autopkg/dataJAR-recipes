@@ -21,7 +21,7 @@ import traceback
 if (_LINTERS_DIR := os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))) not in sys.path:
     sys.path.insert(0, _LINTERS_DIR)
-from linter_common import clean_path, verify_environment
+from linter_common import clean_path, find_recipes, verify_environment
 
 
 def compare_versions(v1: str, v2: str) -> int:
@@ -252,7 +252,7 @@ def main() -> None:
         modified_files = []
 
         # Process all recipe files
-        for recipe_path in Path(recipe_dir).rglob("*.recipe*"):
+        for recipe_path in find_recipes(recipe_dir, "*.recipe*"):
             if recipe_path.suffix in ['.recipe', '.yaml']:
                 recipe_count += 1
                 if process_recipe(recipe_path):

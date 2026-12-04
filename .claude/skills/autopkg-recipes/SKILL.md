@@ -369,6 +369,7 @@ This repository uses a `.pre-commit-config.yaml` with [pre-commit-macadmin](http
 - **check-autopkg-recipes** — validates recipe structure and enforces the `com.github.dataJAR-recipes.` identifier prefix
 - **forbid-autopkg-overrides** — prevents override files from being committed
 - **forbid-autopkg-trust-info** — prevents trust info from being committed
+- **autopkg-linters** — runs the AutoPkg Linters suite on the changed recipe files (skipped with a warning if AutoPkg isn't installed). It **fixes recipes in place**, so the first run may report files as modified: review the changes, re-stage them and re-run until it passes.
 
 **Ensure pre-commit is installed and hooks are active:**
 ```zsh

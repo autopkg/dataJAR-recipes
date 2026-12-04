@@ -133,6 +133,14 @@ Run selected linters by number (comma-separated):
 /usr/local/autopkg/python autopkg-linter.py --linters 3,6,8 /path/to/recipes
 ```
 
+#### Lint Specific Recipes
+
+Use `--files` to lint only the named recipes instead of a whole folder. Other recipes in the same folder are not touched. Give `--files` last, and don't combine it with a folder path:
+
+```bash
+/usr/local/autopkg/python autopkg-linter.py --linters 3,6,8 --files "App/App.download.recipe" "App/App.munki.recipe"
+```
+
 #### List Available Linters
 
 ```bash

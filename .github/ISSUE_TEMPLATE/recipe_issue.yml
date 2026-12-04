@@ -1,0 +1,54 @@
+name: Recipe issue
+description: A recipe is broken, failing or producing the wrong output
+title: "[Recipe issue] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for letting us know! We may not see broken recipes ourselves, so reports really help. A pull request with a fix is preferred if you have one.
+  - type: input
+    id: recipe
+    attributes:
+      label: Recipe(s) affected
+      placeholder: "Example.download.recipe"
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: A sentence or two is fine.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Error output
+      description: Paste the error. No backticks needed.
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: verbose
+    attributes:
+      label: Verbose run
+      description: Output of `autopkg run -v RecipeName.type`. `-vv` at most, never `-vvv` as it can expose API keys or tokens. Please redact any credentials or private URLs. No backticks needed.
+      render: shell
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: AutoPkg and macOS versions
+      description: Optional
+      placeholder: "AutoPkg 3.0.0, macOS 26.1"
+    validations:
+      required: false
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Optional. New download URLs, suggested fixes, related issues, etc.
+    validations:
+      required: false

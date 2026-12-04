@@ -23,7 +23,7 @@ import traceback
 if (_LINTERS_DIR := os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))) not in sys.path:
     sys.path.insert(0, _LINTERS_DIR)
-from linter_common import clean_path, verify_environment
+from linter_common import clean_path, find_recipes, verify_environment
 
 
 # Constants
@@ -452,7 +452,7 @@ def _process_recipes(
     modified_files = []
 
     # Process all recipe files
-    for recipe_path in Path(recipe_dir).rglob("*.recipe*"):
+    for recipe_path in find_recipes(recipe_dir, "*.recipe*"):
         if recipe_path.suffix not in ['.recipe', '.yaml']:
             continue
 
