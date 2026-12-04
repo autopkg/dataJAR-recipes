@@ -23,7 +23,7 @@ import traceback
 if (_LINTERS_DIR := os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))) not in sys.path:
     sys.path.insert(0, _LINTERS_DIR)
-from linter_common import clean_path, verify_environment
+from linter_common import clean_path, find_recipes, verify_environment
 
 
 def fix_zsh_shebangs(content: str) -> tuple[str, list[int]]:
@@ -130,7 +130,7 @@ def _scan_recipes(
     modified_files = []
     recipe_count = 0
 
-    for recipe_path in Path(recipe_dir).rglob("*.recipe*"):
+    for recipe_path in find_recipes(recipe_dir, "*.recipe*"):
         if recipe_path.suffix not in ['.recipe', '.yaml']:
             continue
         recipe_count += 1

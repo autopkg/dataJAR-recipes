@@ -1,0 +1,22 @@
+name: Recipe request
+description: Request a new recipe or a change to an existing one
+title: "[Recipe request] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: A pull request is preferred if you're able to add or change the recipe yourself.
+  - type: input
+    id: app
+    attributes:
+      label: Application and download page
+      placeholder: "App name - https://vendor.example/download"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: Which recipe types you need and how to find the latest version (direct URL, Sparkle feed, GitHub releases, etc.), if known.
+    validations:
+      required: false

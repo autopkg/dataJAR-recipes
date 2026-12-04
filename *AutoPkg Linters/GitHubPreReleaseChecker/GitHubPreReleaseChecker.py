@@ -23,7 +23,7 @@ from xml.parsers.expat import ExpatError
 if (_LINTERS_DIR := os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))) not in sys.path:
     sys.path.insert(0, _LINTERS_DIR)
-from linter_common import clean_path, verify_environment
+from linter_common import clean_path, find_recipes, verify_environment
 
 GITHUB_PROCESSOR_RE = re.compile(
     r'^(\s*)(- +)?Processor: *([\'"]?)GitHubReleasesInfoProvider\3'
@@ -675,7 +675,7 @@ def _scan_recipes(recipe_dir: str,
     results is filled in as it goes, so it holds the recipes processed so
     far if a recipe is interrupted.
     """
-    for recipe_path in Path(recipe_dir).rglob("*.download.recipe*"):
+    for recipe_path in find_recipes(recipe_dir, "*.download.recipe*"):
         if recipe_path.suffix in ['.recipe', '.yaml']:
             results[process_recipe(recipe_path, recipe_dir)].append(
                 recipe_path)

@@ -11,8 +11,10 @@ importing from here. A linter copied out of the tree on its own fails
 with ModuleNotFoundError.
 """
 
+import fnmatch
 import os
 import sys
+from pathlib import Path
 
 
 def verify_environment() -> None:
@@ -38,3 +40,40 @@ def clean_path(path: str) -> str:
     path = path.rstrip(' ').rstrip('/')
     path = os.path.expanduser(path)
     return path
+
+
+# Set by autopkg-linter.py --files. When not None, find_recipes() returns only
+# these files instead of everything under the recipe directory.
+_only_files: list[Path] | None = None
+
+
+def set_only_files(files: list[str] | None) -> list[str]:
+    """Restrict find_recipes() to the given files (None removes the limit).
+
+    Returns the de-duplicated absolute paths now in force.
+    """
+    global _only_files
+    if files is None:
+        _only_files = None
+        return []
+    # De-duplicate by real path, but keep the abspath spelling (not
+    # resolve()) so the paths stay comparable with the recipe directory the
+    # suite derives from them.
+    unique = {os.path.realpath(f): os.path.abspath(f) for f in reversed(files)}
+    _only_files = [Path(p) for p in unique.values()]
+    return [str(p) for p in _only_files]
+
+
+def find_recipes(recipe_dir: str, pattern: str = "*.recipe*") -> list[Path]:
+    """Find recipe files matching a glob pattern.
+
+    Every linter finds its recipes through this, so a --files run limits all
+    of them the same way. Without a file limit it searches recipe_dir
+    recursively.
+    """
+    if _only_files is None:
+        found = Path(recipe_dir).rglob(pattern)
+    else:
+        found = (f for f in _only_files
+                 if fnmatch.fnmatch(f.name, pattern))
+    return sorted({f for f in found if f.is_file()})

@@ -1,3 +1,5 @@
+ci:
+  skip: [autopkg-linters]  # needs AutoPkg's Python, not available on pre-commit.ci
 repos:
 - repo: https://github.com/homebysix/pre-commit-macadmin
   rev: v1.25.1
@@ -6,3 +8,15 @@ repos:
     args: ['--recipe-prefix', 'com.github.dataJAR-recipes.', '--']
   - id: forbid-autopkg-overrides
   - id: forbid-autopkg-trust-info
+  - id: check-plists
+- repo: local
+  hooks:
+  - id: autopkg-linters
+    name: AutoPkg Linters
+    description: Runs the AutoPkg Linters suite on changed recipe files. Skipped with a warning if AutoPkg isn't installed.
+    entry: .github/scripts/run-linters.sh
+    language: script
+    require_serial: true
+    verbose: true  # shows the one-line summary, or the notice when AutoPkg is missing
+    files: '\.recipe(\.plist|\.yaml)?$'
+    exclude: '^(\*AutoPkg Linters|\*Deprecated and to be deleted)/'

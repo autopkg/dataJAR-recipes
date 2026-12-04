@@ -2,6 +2,13 @@
 
 Elegant and powerful Apple services for education and business. https://www.datajar.co.uk
 
+> [!NOTE]
+> **Maintenance notice**
+>
+> We no longer run these recipes as-is, so we may not have visibility of recipes that are broken or no longer functioning, particularly downloads. This repo is still maintained, but our visibility is reduced.
+>
+> If you notice a problem, please [raise an issue](../../issues/new/choose). A pull request with a fix is preferred and will usually be the quickest route to a resolution. The recipe issue and pull request templates ask for error output and a verbose run (`autopkg run -v`) so we can act on reports quickly.
+
 ## Creating Recipes with Claude Code
 
 This repository includes a [Claude Code skill](.claude/skills/autopkg-recipes/SKILL.md) that provides structured guidance for creating AutoPkg recipes. When you ask Claude Code to create a download, munki, or pkg recipe, it automatically follows dataJAR conventions and linting standards.

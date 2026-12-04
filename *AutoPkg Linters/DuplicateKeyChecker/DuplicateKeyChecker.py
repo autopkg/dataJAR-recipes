@@ -22,7 +22,7 @@ import traceback
 if (_LINTERS_DIR := os.path.dirname(
         os.path.dirname(os.path.abspath(__file__)))) not in sys.path:
     sys.path.insert(0, _LINTERS_DIR)
-from linter_common import clean_path, verify_environment
+from linter_common import clean_path, find_recipes, verify_environment
 
 
 def find_duplicate_keys_in_dict(
@@ -289,12 +289,8 @@ def _find_recipe_files(recipe_dir: str) -> list[Path]:
     Returns:
         List of recipe file paths
     """
-    recipe_files = []
-    for root, _, files in os.walk(recipe_dir):
-        for file in files:
-            if file.endswith(('.recipe', '.yaml')):
-                recipe_files.append(Path(root) / file)
-    return recipe_files
+    return [path for path in find_recipes(recipe_dir, "*")
+            if path.name.endswith(('.recipe', '.yaml'))]
 
 
 def _scan_recipes(
