@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Description</key>
-    <string>Downloads the latest version of KeeWeb and imports it into Munki.</string>
+    <string>Downloads the latest version of balenaEtcher and imports it into Munki.</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.munki.balenaEtcher</string>
     <key>Input</key>
@@ -26,6 +26,25 @@
             <string>balenaEtcher</string>
             <key>name</key>
             <string>%NAME%</string>
+            <key>postinstall_script</key>
+            <string>#!/bin/zsh --no-rcs
+# From 2.1.12 the app is Etcher.app; the media no longer contains balenaEtcher.app, so Munki
+# leaves the old bundle behind. Remove it, but only once the new bundle is installed and both
+# bundles are balenaEtcher (never delete an unrelated app, a symlink or a missing target).
+old_app="/Applications/balenaEtcher.app"
+new_app="/Applications/Etcher.app"
+bundle_id="io.balena.etcher"
+
+read_bundle_id() {
+    /usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2&gt;/dev/null
+}
+
+if [[ -d "${old_app}" &amp;&amp; ! -L "${old_app}" &amp;&amp; -d "${new_app}" &amp;&amp; ! -L "${new_app}" ]]; then
+    if [[ "$(read_bundle_id "${new_app}")" == "${bundle_id}" &amp;&amp; "$(read_bundle_id "${old_app}")" == "${bundle_id}" ]]; then
+        /bin/rm -rf "${old_app}"
+    fi
+fi
+exit 0</string>
             <key>unattended_install</key>
             <true/>
         </dict>

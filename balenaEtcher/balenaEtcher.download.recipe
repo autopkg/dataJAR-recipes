@@ -37,7 +37,7 @@ i.e.: `-k LATESTONLY=yes`</string>
             <key>Arguments</key>
             <dict>
                 <key>asset_regex</key>
-                <string>balenaEtcher-.*%ARCHITECTURE%\.dmg</string>
+                <string>^Etcher-[\d.]+-%ARCHITECTURE%\.dmg$</string>
                 <key>github_repo</key>
                 <string>balena-io/etcher</string>
                 <key>include_prereleases</key>
@@ -60,7 +60,7 @@ i.e.: `-k LATESTONLY=yes`</string>
             <key>Arguments</key>
             <dict>
                 <key>input_path</key>
-                <string>%pathname%/balenaEtcher.app</string>
+                <string>%pathname%/Etcher.app</string>
                 <key>requirement</key>
                 <string>identifier "io.balena.etcher" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "66H43P8FRG"</string>
             </dict>
