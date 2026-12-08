@@ -18,7 +18,7 @@ Create, review, and fix AutoPkg recipes following dataJAR-recipes conventions.
 ## Prerequisites
 
 - AutoPkg installed, with `/usr/local/autopkg/python` available for the linter.
-- Claude Code permission rules for the routine commands these skills run (inspection, linting, read-only `gh`; git reads need no rule). Without them you will be prompted for each command. Copy the list from [references/permissions.md](references/permissions.md) into your settings before you start. When a command prompts you, approve it once and do not add a blanket wildcard allow rule (see "When Claude prompts you" in that file); an exact-form rule for a routine read-only command, as in the baseline, is the exception.
+- Claude Code permission rules for the routine commands these skills run (inspection, linting, read-only `gh` except `gh api`; git reads need no rule). Without them you will be prompted for each command. Copy the list from [references/permissions.md](references/permissions.md) into your settings before you start. When a command prompts you, approve it once and do not add a blanket wildcard allow rule (see "When Claude prompts you" in that file); an exact-form rule for a routine read-only command, as in the baseline, is the exception. The skill's own `python3` index-read step prompts: see "Bash index reads" in that file.
 
 ## Information Gathering
 

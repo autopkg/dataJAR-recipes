@@ -79,8 +79,10 @@ The baseline covers what the skills run. Inspecting a download sometimes needs a
 
 | Rule | Used for |
 | --- | --- |
-| `gunzip -c *` | Reading compressed payload data to stdout, leaving the file as it is |
-| `md5 *` | Checksums of downloads |
+| `gunzip -c *` | Reading compressed payload data to stdout, leaving the file as it is. Never shorten the rule to `gunzip *` |
+| `md5 *` | Checksums of downloads (macOS only) |
+
+These are read-only apart from shell redirects: a rule matches the command, so `gunzip -c a.gz > file` still writes. Read what you are approving.
 
 The commands below are not in that list and prompt every time, because a trailing `*` would also allow their writing forms. Approve each use, and do not add a rule:
 
@@ -96,6 +98,7 @@ Know what you are approving:
 - **`autopkg run *`** executes a recipe's processors and any embedded scripts, and downloads from the recipe's URLs. Only keep this rule if you run recipes you have reviewed. For unreviewed recipes, delete it and approve each run.
 - **`pkgutil --expand`** writes the expanded package to the directory you give it; **`hdiutil attach`** mounts a disk image from a download. Both act on untrusted files by design.
 - **The linter rule** runs `autopkg-linter.py`, whose linters rewrite and move files. Run it on one recipe folder, never the repo root, and review `git diff` afterwards. The leading `*` in the rule is a wildcard that also absorbs the literal `*` in the `*AutoPkg Linters` folder name, so it matches a linter at any path: only keep it if you trust the repo you open.
+- **`codesign -d *`** also matches `--extract-certificates`, which writes files into the current directory. The skills only need `-d -r-` and `--display`; approve the extraction form each time.
 - **`plutil -p/-lint`** are the read-only forms; `plutil -replace/-insert` is deliberately not matched.
 - **Git:** read-only `git status`, `diff`, `log` and `show` are normally auto-approved by Claude Code, so there are no rules for them. If you are prompted for them, add your own rule and remember options such as `--output=<file>` write files.
 - **Bash index reads:** only the Read tool is covered for `/tmp/autopkg-index.json`. The skill's `python3` step that reads it, and inspecting the expanded package under `/tmp` (for example `/tmp/expanded_pkg`) with the Read tool, still prompt: `python3` is deliberately not allowed.
@@ -113,11 +116,11 @@ Know what you are approving:
 Do not add these, even though they save prompts. Each lets a mistaken or prompt-injected command act without you seeing it:
 
 - `Bash(ssh *)` or `Bash(scp *)`: would auto-approve writes to production.
-- `Bash(security find-generic-password *)`, `Bash(security find-internet-password *)`: reads secrets out of your Keychain.
+- `Bash(security *)`, in particular `Bash(security find-generic-password *)` and `Bash(security find-internet-password *)`: reads secrets out of your Keychain.
 - `Bash(env)`, `Bash(curl *)`, `Bash(python3 *)`, `Bash(zsh -c *)`, `Bash(sh -c *)`: arbitrary execution or exfiltration.
 - `Read(//Users/<you>/**)` or `Read(~/**)`: your whole home folder, including SSH keys and credentials.
 - `Bash(gh pr create*)`, `Bash(git push*)`, `Bash(git commit*)`: outward-facing. Approve these each time.
-- `Bash(gh api *)`: can send any request, including POST and DELETE, to GitHub. Some skills run read-only `gh api` calls (for example a `contents/` lookup of a recipe folder), which prompt each time: approve each call and do not add a wildcard rule.
+- `Bash(gh api *)`: can send any request, including POST and DELETE, to GitHub. Some skills run read-only `gh api` calls (for example a `contents/` lookup of a recipe folder), which prompt each time. The calls include a PR number or folder name, so an exact-form rule will not fit: approve each call and do not add a wildcard rule.
 - Any rule containing a token or password. If a command needs `SONAR_TOKEN=...`, an API token or similar, keep it in your Keychain or environment: rule text is stored in plain text.
 
 Check your own settings for the last case (a "No such file" error means that file was not scanned): `grep -nE 'squ_|ghp_|password|_TOKEN=|API_TOKEN|SECRET' ~/.claude/settings*.json .claude/settings*.json`.
