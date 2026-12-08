@@ -28,9 +28,11 @@
             <string>%NAME%</string>
             <key>postinstall_script</key>
             <string>#!/bin/zsh --no-rcs
-# From 2.1.12 the app is Etcher.app; the media no longer contains balenaEtcher.app, so Munki
-# leaves the old bundle behind. Remove it, but only once the new bundle is installed and both
-# bundles are balenaEtcher (never delete an unrelated app, a symlink or a missing target).
+# Remove the old balenaEtcher.app bundle left behind by the 2.1.12 rename to Etcher.app (Munki
+# only copies what the new media contains). Both bundles share the bundle ID io.balena.etcher,
+# so matching on it confirms the old bundle really is balenaEtcher, not just a name match.
+# Remove this block once no client runs a version older than 2.1.12.
+# Always exits 0 so a cleanup problem can never fail the install; the outcome is logged instead.
 old_app="/Applications/balenaEtcher.app"
 new_app="/Applications/Etcher.app"
 bundle_id="io.balena.etcher"
@@ -39,9 +41,20 @@ read_bundle_id() {
     /usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2&gt;/dev/null
 }
 
-if [[ -d "${old_app}" &amp;&amp; ! -L "${old_app}" &amp;&amp; -d "${new_app}" &amp;&amp; ! -L "${new_app}" ]]; then
-    if [[ "$(read_bundle_id "${new_app}")" == "${bundle_id}" &amp;&amp; "$(read_bundle_id "${old_app}")" == "${bundle_id}" ]]; then
-        /bin/rm -rf "${old_app}"
+if [[ ! -e "${old_app}" &amp;&amp; ! -L "${old_app}" ]]; then
+    echo "balenaEtcher: no old bundle at ${old_app}, nothing to remove"
+elif [[ -L "${old_app}" || ! -d "${old_app}" ]]; then
+    echo "balenaEtcher: ${old_app} is not a regular app bundle, leaving it"
+elif [[ -L "${new_app}" || ! -d "${new_app}" ]]; then
+    echo "balenaEtcher: ${new_app} is not installed as a regular app bundle, leaving ${old_app}"
+elif [[ "$(read_bundle_id "${new_app}")" != "${bundle_id}" || "$(read_bundle_id "${old_app}")" != "${bundle_id}" ]]; then
+    echo "balenaEtcher: bundle ID of ${old_app} or ${new_app} is not ${bundle_id}, leaving ${old_app}"
+else
+    /bin/rm -rf "${old_app}" || echo "balenaEtcher: could not remove ${old_app}"
+    if [[ -e "${old_app}" ]]; then
+        echo "balenaEtcher: ${old_app} still present after cleanup"
+    else
+        echo "balenaEtcher: removed ${old_app}"
     fi
 fi
 exit 0</string>
