@@ -62,7 +62,7 @@ What each group is for:
 
 Bash rules use prefix matching with `*`. Commands must be run as written, from the repo root, to match: absolute paths and worktrees prompt, and only `/usr/local/autopkg/python` is install-specific. The lint step in SKILL.md is `root=$(...)` then `cd` then the linter call; whether that form matches the linter rule has not been tested, so if it prompts, approve it once. Make sure `.claude/settings.local.json` is git-ignored so you don't commit your settings.
 
-## Other read-only commands you may be prompted for
+## Other commands you may be prompted for
 
 The baseline covers what the skills run. Inspecting a download sometimes needs a few more commands. Add only the ones you are actually prompted for, merged into your existing `allow` array (see "Where to put them").
 
@@ -82,12 +82,12 @@ The baseline covers what the skills run. Inspecting a download sometimes needs a
 | `gunzip -c *` | Reading compressed payload data to stdout, leaving the file as it is |
 | `md5 *` | Checksums of downloads |
 
-These commands prompt every time, because a trailing `*` would also allow their writing forms. Approve each use, and do not add a rule:
+The commands below are not in that list and prompt every time, because a trailing `*` would also allow their writing forms. Approve each use, and do not add a rule:
 
-- `sips`: `-s` and `-z` rewrite the image in place, and they can follow `-g`.
+- `sips`: options such as `-s`, `-z`, `-r`, `-c` and `-Z` rewrite the image in place, and they can follow `-g`.
 - `csreq`: `-b` writes a requirement file. To read an app's requirement use `codesign -d -r-`, which the baseline covers.
 - `security cms -D`: `-o` writes the decoded profile to disk. Never widen this to `security *`: that includes `find-generic-password`, which reads your Keychain.
-- `cpio -id`: extracts into the current directory.
+- `cpio -id`: writes files, and archive paths can escape the current directory. To list an archive without extracting it, use `cpio -it`.
 
 ## These rules are not all read-only
 
@@ -104,9 +104,9 @@ Know what you are approving:
 
 - **A one-off command** (a specific file, URL or package): approve it once. Do not choose "always allow".
 - **A routine read-only command that keeps prompting:** add a rule for the exact form, as the baseline does (see "Where to put them").
-- **Never choose "always allow" for** `ssh`, `scp`, `curl`, `python3`, `zsh -c`, `env`, `security`, `gh api`, `git push`, `git commit` or `gh pr create`. "Always allow" stores a wildcard for the whole command: `ssh *` would auto-approve writes to a remote server and `security find-generic-password *` would read your Keychain. The list below says why.
-- **Review your rules now and then.** Every "always allow" adds a rule to `.claude/settings.local.json`, and the file grows without anyone noticing. Delete any rule you do not recognise.
-- **Tools that build an allow list from your history** (such as the `fewer-permission-prompts` skill) will propose those wildcard rules. Check what they propose against the list below before accepting.
+- **Never choose "always allow" for** the commands in "Deliberately not in the list" below (`ssh`, `scp`, `curl`, `python3`, `zsh -c`, `env`, `security`, `gh api`, `git push`, `git commit`, `gh pr create`) or in "Other commands you may be prompted for". "Always allow" can store a broad prefix rule such as `ssh *`, which would then run that command, writes included, without a prompt.
+- **Review your rules now and then.** Every "always allow" adds a rule, usually to `.claude/settings.local.json` (or `~/.claude/settings.json` if you chose user-level), and the file grows without anyone noticing. Delete any rule you do not recognise.
+- **Tools that build an allow list from your history** (such as the `fewer-permission-prompts` skill) will propose those wildcard rules. Check what they propose against "Deliberately not in the list" and "Other commands you may be prompted for" before accepting. That skill writes to the checked-in `.claude/settings.json`: move accepted rules to `.claude/settings.local.json`, and check `git diff` so they are not committed.
 
 ## Deliberately not in the list
 
@@ -117,7 +117,7 @@ Do not add these, even though they save prompts. Each lets a mistaken or prompt-
 - `Bash(env)`, `Bash(curl *)`, `Bash(python3 *)`, `Bash(zsh -c *)`, `Bash(sh -c *)`: arbitrary execution or exfiltration.
 - `Read(//Users/<you>/**)` or `Read(~/**)`: your whole home folder, including SSH keys and credentials.
 - `Bash(gh pr create*)`, `Bash(git push*)`, `Bash(git commit*)`: outward-facing. Approve these each time.
-- `Bash(gh api *)`: can send any request, including POST and DELETE, to GitHub. Some skills run read-only `gh api` calls (for example listing a PR's files), which prompt each time: approve each call and do not add a wildcard rule.
+- `Bash(gh api *)`: can send any request, including POST and DELETE, to GitHub. Some skills run read-only `gh api` calls (for example a `contents/` lookup of a recipe folder), which prompt each time: approve each call and do not add a wildcard rule.
 - Any rule containing a token or password. If a command needs `SONAR_TOKEN=...`, an API token or similar, keep it in your Keychain or environment: rule text is stored in plain text.
 
 Check your own settings for the last case (a "No such file" error means that file was not scanned): `grep -nE 'squ_|ghp_|password|_TOKEN=|API_TOKEN|SECRET' ~/.claude/settings*.json .claude/settings*.json`.
