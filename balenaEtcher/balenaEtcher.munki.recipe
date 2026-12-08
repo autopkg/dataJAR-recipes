@@ -28,33 +28,42 @@
             <string>%NAME%</string>
             <key>postinstall_script</key>
             <string>#!/bin/zsh --no-rcs
-# Remove the old balenaEtcher.app bundle left behind by the 2.1.12 rename to Etcher.app (Munki
-# only copies what the new media contains). Both bundles share the bundle ID io.balena.etcher,
-# so matching on it confirms the old bundle really is balenaEtcher, not just a name match.
-# Remove this block once no client runs a version older than 2.1.12.
+# Remove the old balenaEtcher.app bundle left behind by the 2.1.12 rename to Etcher.app. Munki
+# only copies what the new media contains. Both bundles use the bundle ID io.balena.etcher;
+# checking it makes deleting an unrelated app very unlikely (the code signature is not checked).
+# Remove this block once no managed client still has /Applications/balenaEtcher.app.
 # Always exits 0 so a cleanup problem can never fail the install; the outcome is logged instead.
 old_app="/Applications/balenaEtcher.app"
 new_app="/Applications/Etcher.app"
 bundle_id="io.balena.etcher"
 
+log() {
+    echo "balenaEtcher: $1"
+    /usr/bin/logger -t balenaEtcher "$1"
+}
+
 read_bundle_id() {
     /usr/bin/defaults read "$1/Contents/Info" CFBundleIdentifier 2&gt;/dev/null
 }
 
+old_id="$(read_bundle_id "${old_app}")"
+new_id="$(read_bundle_id "${new_app}")"
+
 if [[ ! -e "${old_app}" &amp;&amp; ! -L "${old_app}" ]]; then
-    echo "balenaEtcher: no old bundle at ${old_app}, nothing to remove"
+    log "no old bundle at ${old_app}, nothing to remove"
 elif [[ -L "${old_app}" || ! -d "${old_app}" ]]; then
-    echo "balenaEtcher: ${old_app} is not a regular app bundle, leaving it"
+    log "${old_app} is not a regular app bundle, leaving it"
 elif [[ -L "${new_app}" || ! -d "${new_app}" ]]; then
-    echo "balenaEtcher: ${new_app} is not installed as a regular app bundle, leaving ${old_app}"
-elif [[ "$(read_bundle_id "${new_app}")" != "${bundle_id}" || "$(read_bundle_id "${old_app}")" != "${bundle_id}" ]]; then
-    echo "balenaEtcher: bundle ID of ${old_app} or ${new_app} is not ${bundle_id}, leaving ${old_app}"
+    log "${new_app} is not installed as a regular app bundle, leaving ${old_app}"
+elif [[ "${new_id}" != "${bundle_id}" || "${old_id}" != "${bundle_id}" ]]; then
+    log "bundle ID mismatch (old: ${old_id:-unreadable}, new: ${new_id:-unreadable}, expected ${bundle_id}), leaving ${old_app}"
 else
-    /bin/rm -rf "${old_app}" || echo "balenaEtcher: could not remove ${old_app}"
+    /bin/rm -rf "${old_app}"
+    rm_status=$?
     if [[ -e "${old_app}" ]]; then
-        echo "balenaEtcher: ${old_app} still present after cleanup"
+        log "could not remove ${old_app} (rm exit ${rm_status}), still present"
     else
-        echo "balenaEtcher: removed ${old_app}"
+        log "removed ${old_app}"
     fi
 fi
 exit 0</string>
