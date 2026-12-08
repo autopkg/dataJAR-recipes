@@ -89,7 +89,7 @@ The commands below are not in that list and prompt every time, because a trailin
 - `sips`: options such as `-s`, `-z`, `-r`, `-c` and `-Z` rewrite the image in place, and they can follow `-g`.
 - `csreq`: `-b` writes a requirement file. To read an app's requirement use `codesign -d -r-`, which the baseline covers.
 - `security cms -D`: `-o` writes the decoded profile to disk. Never widen this to `security *`: that includes `find-generic-password`, which reads your Keychain.
-- `cpio -id`: writes files, and archive paths can escape the current directory. To list an archive without extracting it, use `cpio -it`.
+- `cpio -id`: writes files into the current directory, overwriting any that exist. To list a payload without extracting it, use `pkgutil --payload-files`, which is in the baseline.
 
 ## These rules are not all read-only
 
@@ -98,7 +98,7 @@ Know what you are approving:
 - **`autopkg run *`** executes a recipe's processors and any embedded scripts, and downloads from the recipe's URLs. Only keep this rule if you run recipes you have reviewed. For unreviewed recipes, delete it and approve each run.
 - **`pkgutil --expand`** writes the expanded package to the directory you give it; **`hdiutil attach`** mounts a disk image from a download. Both act on untrusted files by design.
 - **The linter rule** runs `autopkg-linter.py`, whose linters rewrite and move files. Run it on one recipe folder, never the repo root, and review `git diff` afterwards. The leading `*` in the rule is a wildcard that also absorbs the literal `*` in the `*AutoPkg Linters` folder name, so it matches a linter at any path: only keep it if you trust the repo you open.
-- **`codesign -d *`** also matches `--extract-certificates`, which writes files into the current directory. The skills only need `-d -r-` and `--display`; approve the extraction form each time.
+- **`codesign -d *` and `codesign --display *`** both also match `--extract-certificates`, which writes files into the current directory, and neither rule prompts for it. The skills only need `-d -r-` and `--display`: avoid the extraction form.
 - **`plutil -p/-lint`** are the read-only forms; `plutil -replace/-insert` is deliberately not matched.
 - **Git:** read-only `git status`, `diff`, `log` and `show` are normally auto-approved by Claude Code, so there are no rules for them. If you are prompted for them, add your own rule and remember options such as `--output=<file>` write files.
 - **Bash index reads:** only the Read tool is covered for `/tmp/autopkg-index.json`. The skill's `python3` step that reads it, and inspecting the expanded package under `/tmp` (for example `/tmp/expanded_pkg`) with the Read tool, still prompt: `python3` is deliberately not allowed.
@@ -106,10 +106,10 @@ Know what you are approving:
 ## When Claude prompts you
 
 - **A one-off command** (a specific file, URL or package): approve it once. Do not choose "always allow".
-- **A routine read-only command that keeps prompting:** add a rule for the exact form, as the baseline does (see "Where to put them").
-- **Never choose "always allow" for** the commands in "Deliberately not in the list" below (`ssh`, `scp`, `curl`, `python3`, `zsh -c`, `env`, `security`, `gh api`, `git push`, `git commit`, `gh pr create`) or in "Other commands you may be prompted for". "Always allow" can store a broad prefix rule such as `ssh *`, which would then run that command, writes included, without a prompt.
+- **A routine read-only command that keeps prompting:** add a narrow prefix rule like the baseline's, not a blanket one (a bare command plus `*`, for a command that has writing forms). See "Where to put them".
+- **Never choose "always allow" for** the commands in "Deliberately not in the list" below (`ssh`, `scp`, `curl`, `python3`, `zsh -c`, `env`, `security`, `gh api`, `git push`, `git commit`, `gh pr create`) or the commands under "Other commands you may be prompted for" that get no rule (`sips`, `csreq`, `security cms -D`, `cpio -id`). "Always allow" can store a broad prefix rule such as `ssh *`, which would then run that command, writes included, without a prompt.
 - **Review your rules now and then.** Every "always allow" adds a rule, usually to `.claude/settings.local.json` (or `~/.claude/settings.json` if you chose user-level), and the file grows without anyone noticing. Delete any rule you do not recognise.
-- **Tools that build an allow list from your history** (such as the `fewer-permission-prompts` skill) will propose those wildcard rules. Check what they propose against "Deliberately not in the list" and "Other commands you may be prompted for" before accepting. That skill writes to the checked-in `.claude/settings.json`: move accepted rules to `.claude/settings.local.json`, and check `git diff` so they are not committed.
+- **Tools that build an allow list from your history** (such as the `fewer-permission-prompts` skill) will propose those wildcard rules. Check what they propose against "Deliberately not in the list" and "Other commands you may be prompted for" before accepting. That skill writes to the project `.claude/settings.json`, which is not git-ignored: move accepted rules to `.claude/settings.local.json`, and check `git status` (a new file does not show in `git diff`) so they are not committed.
 
 ## Deliberately not in the list
 
@@ -120,7 +120,7 @@ Do not add these, even though they save prompts. Each lets a mistaken or prompt-
 - `Bash(env)`, `Bash(curl *)`, `Bash(python3 *)`, `Bash(zsh -c *)`, `Bash(sh -c *)`: arbitrary execution or exfiltration.
 - `Read(//Users/<you>/**)` or `Read(~/**)`: your whole home folder, including SSH keys and credentials.
 - `Bash(gh pr create*)`, `Bash(git push*)`, `Bash(git commit*)`: outward-facing. Approve these each time.
-- `Bash(gh api *)`: can send any request, including POST and DELETE, to GitHub. Some skills run read-only `gh api` calls (for example a `contents/` lookup of a recipe folder), which prompt each time. The calls include a PR number or folder name, so an exact-form rule will not fit: approve each call and do not add a wildcard rule.
+- `Bash(gh api *)`: can send any request, including POST and DELETE, to GitHub. No skill in this repo runs it routinely. Approve each use and do not add a wildcard rule. Plain GET lookups can use `WebFetch(domain:api.github.com)`, which is already in the baseline.
 - Any rule containing a token or password. If a command needs `SONAR_TOKEN=...`, an API token or similar, keep it in your Keychain or environment: rule text is stored in plain text.
 
 Check your own settings for the last case (a "No such file" error means that file was not scanned): `grep -nE 'squ_|ghp_|password|_TOKEN=|API_TOKEN|SECRET' ~/.claude/settings*.json .claude/settings*.json`.
