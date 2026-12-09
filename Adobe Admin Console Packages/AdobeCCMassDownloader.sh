@@ -1,15 +1,18 @@
-#!/bin/bash
+#!/bin/zsh
 
 # Script to mass download Adobe packages
 # Requires: Adobe Admin Console Downloader disk images in the downloads folder,
 #           Xcode Command Line Tools (swiftc), and Accessibility permission for this terminal.
+
+# A glob with no matches expands to nothing (zsh would otherwise abort); empty results are checked below
+setopt null_glob
 
 helperDir=""
 trap '[ -n "$helperDir" ] && rm -rf "$helperDir"' EXIT
 
 #Ask for the path of the Download folder
 downloadsFolderPath=""
-read -r -p "Drag in the default Download folder (the one with all the Admin Console Downloader disk images) and press Return (or just press Return for ~/Downloads): " downloadsFolderPath || exit 1
+read -r "downloadsFolderPath?Drag in the default Download folder (the one with all the Admin Console Downloader disk images) and press Return (or just press Return for ~/Downloads): " || exit 1
 # Terminal escapes dragged-in paths with backslashes and adds a trailing space
 downloadsFolderPath=${downloadsFolderPath//\\/}
 downloadsFolderPath=${downloadsFolderPath%"${downloadsFolderPath##*[![:space:]]}"}
@@ -59,7 +62,7 @@ for _ in $(seq 1 20); do
 done
 if [ "$count" -ne "${#dmgs[@]}" ]; then
     echo "WARNING: ${#dmgs[@]} disk images found but $count downloader volumes mounted."
-    read -r -p "Continue anyway? (y/n): " ans || exit 1
+    read -r "ans?Continue anyway? (y/n): " || exit 1
     [[ "$ans" =~ ^[Yy] ]] || exit 1
 fi
 
@@ -94,7 +97,7 @@ sleep 3  # Give the UI a moment to appear
 
 # Prompt user to confirm all windows have loaded
 while true; do
-    read -r -p "Have all Adobe Package Downloader windows loaded? (y/n): " loadedAnswer || exit 1
+    read -r "loadedAnswer?Have all Adobe Package Downloader windows loaded? (y/n): " || exit 1
     case $loadedAnswer in
         [Yy]*) break ;;
         [Nn]*) echo "Waiting for windows to load..."; sleep 2 ;;
@@ -190,7 +193,7 @@ elif ! "$helperDir/clicker" "${pids[@]}"; then
 fi
 
 #Wait for a response that all downloads are done
-read -r -p "Press Return when all downloads are complete..." || exit 1
+read -r "?Press Return when all downloads are complete..." || exit 1
 
 #Kill only the downloader processes this script launched, and wait for them to exit
 kill "${pids[@]}" 2>/dev/null
@@ -217,7 +220,7 @@ done
 if [ "$ejectFailed" -eq 1 ]; then
     echo "Some volumes are still mounted, so the DMGs will not be offered for deletion."
 else
-    read -r -p "Would you like to delete the DMGs from your download folder? (y/n): " deleteDMGs || exit 1
+    read -r "deleteDMGs?Would you like to delete the DMGs from your download folder? (y/n): " || exit 1
     if [[ "$deleteDMGs" =~ ^[Yy]$ ]]; then
         rm -v "${dmgs[@]}"
     fi
