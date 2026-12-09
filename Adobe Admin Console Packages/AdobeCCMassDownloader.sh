@@ -285,6 +285,28 @@ func render(_ rows: [Row], elapsed: TimeInterval, tty: Bool, width: Int = 80, he
     return lines.map { erase + $0 + "\n" }.joined()
 }
 
+// Pure: changes whenever the window shows progress. The time estimate is included so a slow download whose
+// whole-number percent barely moves (but whose estimate does) is not mistaken for a stalled one.
+func progressKey(_ st: WindowState) -> String {
+    return "\(st.phase.rawValue)-\(st.percent ?? -1)-\(st.eta)"
+}
+
+// Pure: press Continue when it is showing and was never pressed, or was pressed `interval` seconds ago
+// and is still there (the window was probably not ready for the first press).
+func shouldPressContinue(hasContinue: Bool, lastPress: Date?, now: Date, interval: TimeInterval) -> Bool {
+    guard hasContinue else { return false }
+    guard let last = lastPress else { return true }
+    return now.timeIntervalSince(last) >= interval
+}
+
+// Pure: the line to print when output is not a terminal, or nil when nothing changed since `last`.
+// A line is also printed when a title first becomes known, so a log never leaves a PID without a name.
+func logLine(_ r: Row, elapsed: TimeInterval, last: String?) -> (line: String?, key: String) {
+    let key = "\(rowTitle(r)): \(rowLabel(r))"
+    if key == last { return (nil, key) }
+    return ("[\(clock(elapsed))] \(key) \(rowPercent(r))%", key)
+}
+
 // Pure: the per-row update for one tick. Never kills or touches a row that is already done or exited;
 // asks for a kill only when the window itself says "Download Complete".
 func step(_ row: Row, texts: [(role: String, name: String)], gone: Bool, now: Date, previousKey: String?,
@@ -294,7 +316,7 @@ func step(_ row: Row, texts: [(role: String, name: String)], gone: Bool, now: Da
     if gone { r.exited = true; return (r, previousKey, false) }
     var st = classify(texts)
     if st.title.isEmpty { st.title = r.state.title }
-    let key = "\(st.phase.rawValue)-\(st.percent ?? -1)"   // a change of phase or percent resets the stall clock
+    let key = progressKey(st)   // any change resets the stall clock
     if key != previousKey { r.lastPercentChange = now }
     r.state = st
     r.stalled = isStalled(lastChange: r.lastPercentChange, now: now, threshold: threshold)
@@ -389,12 +411,32 @@ func runStepSelftest() -> Never {
     print("step-gone: kill=\(g.kill) exited=\(g.row.exited) done=\(g.row.done)")
     var already = fresh(); already.done = true
     print("step-done-row-complete-again: kill=\(step(already, texts: comp, gone: false, now: now, previousKey: "complete-100", threshold: 300).kill)")
-    let same = step(fresh(301), texts: dl, gone: false, now: now, previousKey: "downloading-50", threshold: 300)
+    let dlKey = progressKey(classify(dl))
+    let same = step(fresh(301), texts: dl, gone: false, now: now, previousKey: dlKey, threshold: 300)
     print("step-stall-same-key-301s: stalled=\(same.row.stalled)")
-    let moved = step(fresh(301), texts: [("AXStaticText", "Downloading (51%)")], gone: false, now: now, previousKey: "downloading-50", threshold: 300)
+    let moved = step(fresh(301), texts: [("AXStaticText", "Downloading (51%)")], gone: false, now: now, previousKey: dlKey, threshold: 300)
     print("step-stall-progress-resets: stalled=\(moved.row.stalled)")
+    let etaA: [(role: String, name: String)] = dl + [("AXStaticText", "2-4 minutes left")]
+    let etaB: [(role: String, name: String)] = dl + [("AXStaticText", "3-5 minutes left")]
+    let etaMoved = step(fresh(301), texts: etaB, gone: false, now: now, previousKey: progressKey(classify(etaA)), threshold: 300)
+    print("step-stall-eta-change-resets: stalled=\(etaMoved.row.stalled)")
     let kept = step(fresh(title: "Photoshop(27.1)"), texts: [("AXStaticText", "Downloading (10%)")], gone: false, now: now, previousKey: nil, threshold: 300)
     print("step-title-kept: \(kept.row.state.title)")
+
+    print("continue-first: \(shouldPressContinue(hasContinue: true, lastPress: nil, now: now, interval: 10))")
+    print("continue-too-soon: \(shouldPressContinue(hasContinue: true, lastPress: now.addingTimeInterval(-5), now: now, interval: 10))")
+    print("continue-after-10s: \(shouldPressContinue(hasContinue: true, lastPress: now.addingTimeInterval(-10), now: now, interval: 10))")
+    print("continue-not-showing: \(shouldPressContinue(hasContinue: false, lastPress: nil, now: now, interval: 10))")
+
+    let unnamed = fresh()
+    var named = fresh(title: "Photoshop(27.1)")
+    let l1 = logLine(unnamed, elapsed: 0, last: nil)
+    print("log-first: \(l1.line ?? "none")")
+    let l2 = logLine(named, elapsed: 3, last: l1.key)
+    print("log-title-appears: \(l2.line ?? "none")")
+    print("log-unchanged: \(logLine(named, elapsed: 4, last: l2.key).line ?? "none")")
+    named.state.phase = .downloading; named.state.percent = 10
+    print("log-phase-change: \(logLine(named, elapsed: 5, last: l2.key).line ?? "none")")
 
     var done = fresh(); done.done = true
     var stalled = fresh(); stalled.stalled = true
@@ -414,6 +456,7 @@ func runStepSelftest() -> Never {
 // Every (role, text) pair in the PID's windows, plus the Continue button if one is showing.
 func snapshot(_ pid: pid_t) -> (texts: [(role: String, name: String)], cont: AXUIElement?) {
     let app = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(app, 1.0)   // a frozen downloader must not hold up every other window (default is ~1.5s per read)
     var texts: [(role: String, name: String)] = []
     var cont: AXUIElement? = nil
     for w in (attr(app, "AXWindows") as? [AXUIElement]) ?? [] {
@@ -463,7 +506,7 @@ let started = Date()
 let tty = isatty(STDOUT_FILENO) != 0
 let pids = CommandLine.arguments.dropFirst().compactMap { pid_t($0) }
 var rows = pids.map { Row(pid: $0, lastPercentChange: started) }
-var clicked = Set<pid_t>()
+var lastPress: [pid_t: Date] = [:]   // when Continue was last pressed for each PID
 var lastKey: [pid_t: String] = [:]     // phase + percent: a change resets the stall clock
 var lastLabel: [pid_t: String] = [:]   // what was last printed for a row when not on a terminal
 var drawnLines = 0
@@ -471,16 +514,18 @@ var drawnLines = 0
 func tick() {
     let now = Date()
     for i in rows.indices where !rows[i].done && !rows[i].exited {
+        if interrupted != 0 { break }   // Ctrl-C waits for at most the read in progress
         let pid = rows[i].pid
         let gone = processGone(pid)
         var texts: [(role: String, name: String)] = []
         if !gone {
             let snap = snapshot(pid)
             texts = snap.texts
-            if let button = snap.cont, !clicked.contains(pid),
+            if let button = snap.cont,
+               shouldPressContinue(hasContinue: true, lastPress: lastPress[pid], now: now, interval: 10),
                AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
-                clicked.insert(pid)
-                rows[i].lastPercentChange = now
+                if lastPress[pid] == nil { rows[i].lastPercentChange = now }   // only the first press counts as progress
+                lastPress[pid] = now
             }
         }
         let result = step(rows[i], texts: texts, gone: gone, now: now, previousKey: lastKey[pid], threshold: stallThreshold)
@@ -499,9 +544,10 @@ func draw() {
         print(text + "\u{1B}[J", terminator: "")   // [J clears anything left below when the block shrinks
         drawnLines = text.filter { $0 == "\n" }.count
     } else {
-        for r in rows where lastLabel[r.pid] != rowLabel(r) {
-            lastLabel[r.pid] = rowLabel(r)
-            print("[\(clock(elapsed))] \(rowTitle(r)): \(rowLabel(r)) \(rowPercent(r))%")
+        for r in rows {
+            let entry = logLine(r, elapsed: elapsed, last: lastLabel[r.pid])
+            lastLabel[r.pid] = entry.key
+            if let line = entry.line { print(line) }
         }
     }
     fflush(stdout)

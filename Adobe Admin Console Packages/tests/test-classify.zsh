@@ -61,7 +61,16 @@ step-gone: kill=false exited=true done=false
 step-done-row-complete-again: kill=false
 step-stall-same-key-301s: stalled=true
 step-stall-progress-resets: stalled=false
+step-stall-eta-change-resets: stalled=false
 step-title-kept: Photoshop(27.1)
+continue-first: true
+continue-too-soon: false
+continue-after-10s: true
+continue-not-showing: false
+log-first: [00:00] PID 1: waiting 0%
+log-title-appears: [00:03] Photoshop(27.1): waiting 0%
+log-unchanged: none
+log-phase-change: [00:05] Photoshop(27.1): downloading 10%
 stop-all-done: true
 stop-done-and-stalled: true
 stop-done-and-downloading: false
