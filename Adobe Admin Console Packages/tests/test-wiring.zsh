@@ -40,6 +40,13 @@ lacks() { [[ "$out" != *"$1"* ]] && echo ok; }
 
 # Prompts are not printed when stdin is piped, so each path is checked by how much input it
 # consumes: a path that reads with no input left hits EOF and the script exits 1 before REACHED_EJECT.
+# The monitor waits for the windows to load by itself, so the script must not ask about it
+if grep -q "windows loaded" "$script"; then
+    echo "FAIL: the script still asks whether the downloader windows have loaded"; failed=1
+else
+    echo "PASS: no manual 'have the windows loaded' question"
+fi
+
 reached() { [ $rc -eq 0 ] && [[ "$out" == *REACHED_EJECT* ]]; }
 
 run_case 0 ""

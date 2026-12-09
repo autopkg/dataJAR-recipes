@@ -93,17 +93,7 @@ if [ ${#pids[@]} -eq 0 ]; then
 fi
 echo "Launched downloader PIDs: ${pids[*]}"
 
-sleep 3  # Give the UI a moment to appear
-
-# Prompt user to confirm all windows have loaded
-while true; do
-    read -r "loadedAnswer?Have all Adobe Package Downloader windows loaded? (y/n): " || exit 1
-    case $loadedAnswer in
-        [Yy]*) break ;;
-        [Nn]*) echo "Waiting for windows to load..."; sleep 2 ;;
-        *) echo "Please answer y or n." ;;
-    esac
-done
+# The windows take a few seconds to load; the helper below waits for each one and presses Continue as it appears.
 
 # Build a tiny helper that presses "Continue" via the Accessibility API addressed by PID.
 # (System Events resolves clicks by process NAME, and all downloaders share one name,
@@ -251,6 +241,7 @@ func rowLabel(_ r: Row) -> String {
     if r.done { return "done ✔" }
     if r.exited { return "exited" }
     if r.stalled { return "stalled" }
+    if r.state.phase == .waiting { return r.state.hasContinue ? "ready" : "loading" }   // no progress shown yet
     return r.state.phase.rawValue
 }
 
@@ -435,6 +426,8 @@ func runStepSelftest() -> Never {
     let l2 = logLine(named, elapsed: 3, last: l1.key)
     print("log-title-appears: \(l2.line ?? "none")")
     print("log-unchanged: \(logLine(named, elapsed: 4, last: l2.key).line ?? "none")")
+    var ready = named; ready.state.hasContinue = true
+    print("log-continue-showing: \(logLine(ready, elapsed: 4, last: l2.key).line ?? "none")")
     named.state.phase = .downloading; named.state.percent = 10
     print("log-phase-change: \(logLine(named, elapsed: 5, last: l2.key).line ?? "none")")
 

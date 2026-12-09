@@ -51,7 +51,7 @@ Downloading each title by hand from the Adobe Package Downloader gets slow when 
 1. Run `./AdobeCCMassDownloader.sh` (no sudo needed).
 1. When asked, drag in the folder containing the downloader disk images and press Return, or press Return to use `~/Downloads`.
 1. The script mounts the disk images and opens a downloader for each one. If the number of mounted volumes does not match the number of disk images it asks whether to continue.
-1. Once every downloader window has loaded, answer `y`. The script then presses **Continue** in each window.
+1. The script waits for each downloader window to load and presses **Continue** in it as soon as it appears, so there is nothing to answer. A window that is still opening shows as `loading`, and `ready` while its **Continue** button is showing.
 1. The terminal now shows the progress of every download, one line per title, with an overall progress line and the elapsed time, redrawn in place:
    ```
    Adobe CC downloads    12/24 complete
@@ -60,7 +60,7 @@ Downloading each title by hand from the Adobe Package Downloader gets slow when 
     Illustrator(30.0)            [███████████████░]  96%  verifying
     Overall [███████░░░░░░░░░]  46%   elapsed 04:12
    ```
-   A downloader goes through `downloading`, then `verifying` (a SHA-256 check), then `done`. The script quits each downloader only once its window says **Download Complete**, so you do not need to press Return. Quitting a downloader early would leave an incomplete `.pkg` that fails when imported (`pkgutil` reports `Could not open package for expansion`), and while a download is running the `.pkg` already shows its full size, so do not rely on the file size.
+   A downloader goes through `loading`, `downloading`, then `verifying` (a SHA-256 check), then `done`. The script quits each downloader only once its window says **Download Complete**, so you do not need to press Return. Quitting a downloader early would leave an incomplete `.pkg` that fails when imported (`pkgutil` reports `Could not open package for expansion`), and while a download is running the `.pkg` already shows its full size, so do not rely on the file size.
 1. A downloader whose percentage, phase and time estimate have not changed for 5 minutes is shown as `stalled` and left open, and the others carry on. If a window still shows **Continue** 10 seconds after it was pressed, the script presses it again. Once every other download has finished, the script lists the stalled (or exited) titles and asks whether to quit them and continue. Answer `n` to keep them open, finish them by hand and press Return when they are done. Only answer `y` for downloaders that have really stopped, as quitting one that is still downloading leaves an incomplete `.pkg`. Press Ctrl-C at any time to stop monitoring; downloaders still running are left open. With many titles the dashboard needs a terminal window with enough lines; when it is too small it hides the finished titles first and then the rest, and long lines are shortened so they do not wrap.
 1. When every download is complete the script prints the path and SHA-256 checksum of each saved `.pkg`, quits only the downloaders it started, ejects the disk images, and offers to delete the `*_Downloader.dmg` files.
 1. Carry on from step 2 of the [Quick start guide](#quick-start-guide): create the overrides, then run `AdobeAdminConsolePackagesImporter.py`.

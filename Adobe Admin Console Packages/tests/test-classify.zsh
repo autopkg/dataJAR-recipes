@@ -67,9 +67,10 @@ continue-first: true
 continue-too-soon: false
 continue-after-10s: true
 continue-not-showing: false
-log-first: [00:00] PID 1: waiting 0%
-log-title-appears: [00:03] Photoshop(27.1): waiting 0%
+log-first: [00:00] PID 1: loading 0%
+log-title-appears: [00:03] Photoshop(27.1): loading 0%
 log-unchanged: none
+log-continue-showing: [00:04] Photoshop(27.1): ready 0%
 log-phase-change: [00:05] Photoshop(27.1): downloading 10%
 stop-all-done: true
 stop-done-and-stalled: true
