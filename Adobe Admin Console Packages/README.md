@@ -39,9 +39,10 @@ For information on how these recipes came about (and why), please click [here.](
    1. the `--uninstall` this will uninstall the tile from the Mac running `AdobeAdminConsolePackagesImporter.py`, once it has gathered the needed metadata.
 
 ## Downloading many titles at once
-Downloading each title by hand from the Adobe Package Downloader gets slow when there are many. `AdobeCCMassDownloader.sh`, found within the same directory as this README, mounts every Adobe Admin Console downloader disk image in a folder, opens each downloader and presses its **Continue** button for you, so that all of the downloads run in parallel.
+Downloading each title by hand from the Adobe Package Downloader gets slow when there are many. `AdobeCCMassDownloader.sh`, found within the same directory as this README, mounts every Adobe Admin Console downloader disk image in a folder, opens each downloader and presses its **Continue** button for you, so that all of the downloads run in parallel. It then shows live progress for every title in the terminal and quits each downloader as soon as its download has finished.
 
 ### Requirements
+* macOS, running the script with `zsh` (the default shell, `/bin/zsh`).
 * One or more Adobe Admin Console downloader disk images (named `*_Downloader.dmg`) in a single folder, for example `~/Downloads`. See [Quick start guide](#quick-start-guide), step 1, for downloading these from the Adobe Admin Console.
 * Xcode Command Line Tools (`xcode-select --install`), as the script builds a small helper with `swiftc` to press **Continue**. If the helper cannot be built, the script tells you and you click **Continue** in each downloader window yourself.
 * Accessibility permission for the app running the script (such as Terminal), in System Settings > Privacy & Security > Accessibility, so the helper can press **Continue**. Without it the script warns you and you click **Continue** yourself.
@@ -51,8 +52,17 @@ Downloading each title by hand from the Adobe Package Downloader gets slow when 
 1. When asked, drag in the folder containing the downloader disk images and press Return, or press Return to use `~/Downloads`.
 1. The script mounts the disk images and opens a downloader for each one. If the number of mounted volumes does not match the number of disk images it asks whether to continue.
 1. Once every downloader window has loaded, answer `y`. The script then presses **Continue** in each window.
-1. **Wait for every download to finish, then press Return.** Pressing Return early ends the downloaders mid-download, leaving incomplete `.pkg` files that fail when imported (`pkgutil` reports `Could not open package for expansion`). While a download is running the `.pkg` already shows its full size, so check the downloader windows rather than the file size.
-1. The script quits only the downloaders it started, ejects the disk images, and offers to delete the `*_Downloader.dmg` files.
+1. The terminal now shows the progress of every download, one line per title, with an overall progress line and the elapsed time, redrawn in place:
+   ```
+   Adobe CC downloads    12/24 complete
+    Photoshop(27.1)              [██████████░░░░░░]  63%  downloading  2-4 minutes left
+    Dreamweaver(21.8.3)          [████████████████] 100%  done ✔
+    Illustrator(30.0)            [███████████████░]  96%  verifying
+    Overall [███████░░░░░░░░░]  46%   elapsed 04:12
+   ```
+   A downloader goes through `downloading`, then `verifying` (a SHA-256 check), then `done`. The script quits each downloader only once its window says **Download Complete**, so you do not need to press Return. Quitting a downloader early would leave an incomplete `.pkg` that fails when imported (`pkgutil` reports `Could not open package for expansion`), and while a download is running the `.pkg` already shows its full size, so do not rely on the file size.
+1. A downloader whose progress has not changed for 5 minutes is shown as `stalled` and left open, and the others carry on. Once every other download has finished, the script lists the stalled (or exited) titles and asks whether to quit them and continue. Answer `n` to keep them open, finish them by hand and press Return when they are done. Press Ctrl-C at any time to stop monitoring; downloaders still running are left open.
+1. When every download is complete the script prints the path and SHA-256 checksum of each saved `.pkg`, quits only the downloaders it started, ejects the disk images, and offers to delete the `*_Downloader.dmg` files.
 1. Carry on from step 2 of the [Quick start guide](#quick-start-guide): create the overrides, then run `AdobeAdminConsolePackagesImporter.py`.
 
 ## Process
