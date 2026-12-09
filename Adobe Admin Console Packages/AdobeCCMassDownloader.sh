@@ -406,23 +406,56 @@ for r in rows where !r.done {
 exit(interrupted != 0 ? 130 : (rows.allSatisfy { $0.done } ? 0 : 1))
 SWIFT
 
+# True only for a process that is still a live Adobe Package Downloader. This keeps us from signalling
+# a recycled PID (the helper has already quit each downloader as it finished) and treats zombies as gone.
+isOurDownloader() {
+    [[ "$(ps -o command= -p "$1" 2>/dev/null)" == *"Adobe Package Downloader.app"* ]]
+}
+
+waitForReturn() {
+    read -r "?Press Return when all downloads are complete..." || exit 1
+}
+
 if ! swiftc -O "$helperDir/clicker.swift" -o "$helperDir/clicker" 2>"$helperDir/swiftc.log"; then
     echo "ERROR: could not build the click helper (are the Xcode Command Line Tools installed?):"
     cat "$helperDir/swiftc.log"
     echo "Click Continue manually in each window."
-elif ! "$helperDir/clicker" "${pids[@]}"; then
-    echo "WARNING: not every downloader was started automatically (see NOT HANDLED above)."
-    echo "Click Continue manually in those windows before continuing."
+    waitForReturn
+else
+    # The helper presses Continue, shows live progress and quits each downloader as it finishes.
+    # It is told to ignore Ctrl-C here so that it, not this script, decides what to do with it.
+    trap '' INT
+    "$helperDir/clicker" "${pids[@]}"
+    monitorStatus=$?
+    trap - INT
+    case $monitorStatus in
+        0)
+            echo "All downloads complete."
+            ;;
+        1)
+            echo "Not every downloader finished (see the lines above)."
+            read -r "quitAnyway?Quit these downloaders and continue anyway? (y/n): " || exit 1
+            [[ "$quitAnyway" =~ ^[Yy] ]] || waitForReturn
+            ;;
+        130)
+            echo "Interrupted. Any downloader still running has been left open; its disk image is still mounted."
+            exit 130
+            ;;
+        *)
+            echo "WARNING: the progress monitor stopped unexpectedly (status $monitorStatus)."
+            echo "Check the downloader windows and click Continue manually where needed."
+            waitForReturn
+            ;;
+    esac
 fi
 
-#Wait for a response that all downloads are done
-read -r "?Press Return when all downloads are complete..." || exit 1
-
-#Kill only the downloader processes this script launched, and wait for them to exit
-kill "${pids[@]}" 2>/dev/null
+#Quit only the downloader processes this script launched that are still running, and wait for them to exit
+for p in "${pids[@]}"; do
+    isOurDownloader "$p" && kill "$p" 2>/dev/null
+done
 for _ in $(seq 1 10); do
     alive=0
-    for p in "${pids[@]}"; do kill -0 "$p" 2>/dev/null && alive=1; done
+    for p in "${pids[@]}"; do isOurDownloader "$p" && alive=1; done
     [ "$alive" -eq 0 ] && break
     sleep 1
 done
