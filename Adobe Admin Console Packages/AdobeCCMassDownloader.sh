@@ -9,6 +9,63 @@ setopt null_glob
 
 helperDir=""
 trap '[ -n "$helperDir" ] && rm -rf "$helperDir"' EXIT
+pids=()
+volumes=()
+ejectFailed=0
+
+# --- cleanup functions (begin)
+# True only for a process that is still a live Adobe Package Downloader. This keeps us from signalling
+# a recycled PID (the helper has already quit each downloader as it finished) and treats zombies as gone.
+isOurDownloader() {
+    [[ "$(ps -o command= -p "$1" 2>/dev/null)" == *"Adobe Package Downloader.app"* ]]
+}
+
+waitForReturn() {
+    read -r "?Press Return when all downloads are complete..." || exit 1
+}
+
+# Quit only the downloader processes this script launched that are still running, and wait for them to exit
+quitDownloaders() {
+    local p
+    for p in "${pids[@]}"; do
+        isOurDownloader "$p" && kill "$p" 2>/dev/null
+    done
+    for _ in $(seq 1 10); do
+        local alive=0
+        for p in "${pids[@]}"; do isOurDownloader "$p" && alive=1; done
+        [ "$alive" -eq 0 ] && break
+        sleep 1
+    done
+}
+
+# Eject all downloader disk images; sets ejectFailed when one will not go
+ejectVolumes() {
+    local v
+    ejectFailed=0
+    for v in "${volumes[@]}"; do
+        if ! /usr/bin/hdiutil detach "$v" >/dev/null 2>&1; then
+            sleep 2
+            if ! /usr/bin/hdiutil detach -force "$v" >/dev/null 2>&1; then
+                echo "WARNING: could not eject '$v'"
+                ejectFailed=1
+            fi
+        fi
+    done
+}
+
+# Ctrl-C (or a termination signal) after the downloaders were launched cancels the whole run:
+# quit every downloader, eject the disk images, keep the DMGs, exit 130.
+cancelRun() {
+    trap '' INT TERM   # a second Ctrl-C must not interrupt the clean-up
+    echo
+    echo "Cancelled. Quitting the downloaders and ejecting the disk images..."
+    quitDownloaders
+    ejectVolumes
+    echo "Any download that had not finished left an incomplete .pkg in the folder the downloader saves to; delete those before importing."
+    echo "Your *_Downloader.dmg files have been kept."
+    exit 130
+}
+# --- cleanup functions (end)
 
 #Ask for the path of the Download folder
 downloadsFolderPath=""
@@ -67,8 +124,6 @@ if [ "$count" -ne "${#dmgs[@]}" ]; then
 fi
 
 #Open the downloader app for every volume, remembering exactly which PIDs we started
-pids=()
-volumes=()
 for v in /Volumes/Adobe\ Package\ Downloader*; do
     app="$v/Adobe Package Downloader.app"
     [ -d "$app" ] || continue
@@ -94,6 +149,9 @@ fi
 echo "Launched downloader PIDs: ${pids[*]}"
 
 # The windows take a few seconds to load; the helper below waits for each one and presses Continue as it appears.
+
+# --- helper section (begin)
+trap cancelRun INT TERM   # from here on, Ctrl-C cancels the whole run
 
 # Build a tiny helper that presses "Continue" via the Accessibility API addressed by PID.
 # (System Events resolves clicks by process NAME, and all downloaders share one name,
@@ -122,7 +180,7 @@ func descendants(_ e: AXUIElement) -> [AXUIElement] {
 }
 
 // ---- Window state ------------------------------------------------------------
-enum Phase: String { case waiting, downloading, verifying, complete }
+enum Phase: String { case waiting, downloading, verifying, complete, failed }
 
 struct WindowState {
     var phase: Phase = .waiting
@@ -131,6 +189,7 @@ struct WindowState {
     var title = ""
     var savedPath = ""
     var checksum = ""
+    var message = ""      // error text shown on a failed download
     var hasContinue = false
 }
 
@@ -142,7 +201,7 @@ func percentIn(_ s: String) -> Int? {
 // Pure: turns the (role, text) pairs found in one downloader window into a WindowState.
 func classify(_ texts: [(role: String, name: String)]) -> WindowState {
     var st = WindowState()
-    var isComplete = false, isVerifying = false, isDownloading = false
+    var isComplete = false, isVerifying = false, isDownloading = false, isFailed = false
     var rest: [String] = []
     let boilerplate = ["SHA-256", "Package successfully", "Your ", "Click below", "Calculating", "Adobe Package Downloader"]
     for (role, raw) in texts {
@@ -153,6 +212,7 @@ func classify(_ texts: [(role: String, name: String)]) -> WindowState {
             continue
         }
         if name == "Download Complete" { isComplete = true }
+        else if name.hasPrefix("Download Failed") { isFailed = true }
         else if name.hasPrefix("Verifying package") { isVerifying = true; st.percent = percentIn(name) ?? st.percent }
         else if name.hasPrefix("Downloading (") { isDownloading = true; st.percent = percentIn(name) ?? st.percent }
         else if name.hasPrefix("Saved: ") { st.savedPath = String(name.dropFirst(7)) }
@@ -162,10 +222,12 @@ func classify(_ texts: [(role: String, name: String)]) -> WindowState {
         else { rest.append(name) }
     }
     if isComplete { st.phase = .complete; st.percent = 100 }
+    else if isFailed { st.phase = .failed }
     else if isVerifying { st.phase = .verifying }
     else if isDownloading { st.phase = .downloading }
     // Titles look like "Dreamweaver(21.8.3)"; prefer the first text with "(<digit>", else the first leftover text.
     st.title = rest.first(where: { $0.range(of: #"^\S.*\(\d"#, options: .regularExpression) != nil }) ?? rest.first ?? ""
+    st.message = rest.filter { $0 != st.title }.joined(separator: " ")
     return st
 }
 
@@ -240,6 +302,7 @@ func rowPercent(_ r: Row) -> Int {
 func rowLabel(_ r: Row) -> String {
     if r.done { return "done ✔" }
     if r.exited { return "exited" }
+    if r.state.phase == .failed { return "failed" }
     if r.stalled { return "stalled" }
     if r.state.phase == .waiting { return r.state.hasContinue ? "ready" : "loading" }   // no progress shown yet
     return r.state.phase.rawValue
@@ -248,7 +311,7 @@ func rowLabel(_ r: Row) -> String {
 // One row of the dashboard, cut to fit `width` columns (the ETA is dropped first, then the end is trimmed)
 // so a line never wraps and throws off the redraw.
 func rowLine(_ r: Row, width: Int) -> String {
-    let live = !r.done && !r.exited && !r.stalled
+    let live = !r.done && !r.exited && !r.stalled && r.state.phase != .failed
     let base = " \(pad(rowTitle(r), 28)) \(bar(rowPercent(r))) \(String(format: "%3d", rowPercent(r)))%  \(rowLabel(r))"
     let eta = live ? r.state.eta : ""
     let full = eta.isEmpty ? base : base + "  \(eta)"
@@ -310,7 +373,7 @@ func step(_ row: Row, texts: [(role: String, name: String)], gone: Bool, now: Da
     let key = progressKey(st)   // any change resets the stall clock
     if key != previousKey { r.lastPercentChange = now }
     r.state = st
-    r.stalled = isStalled(lastChange: r.lastPercentChange, now: now, threshold: threshold)
+    r.stalled = st.phase != .failed && isStalled(lastChange: r.lastPercentChange, now: now, threshold: threshold)
     if st.phase == .complete {
         r.done = true
         r.stalled = false
@@ -319,10 +382,23 @@ func step(_ row: Row, texts: [(role: String, name: String)], gone: Bool, now: Da
     return (r, key, false)
 }
 
+// Pure: after a long gap between ticks (the Mac slept, or the terminal was suspended) the wall clock has run on
+// but the downloads were paused too, so nothing may count as stalled yet: restart every stall clock.
+func resumeAfterGap(_ rows: [Row], lastTick: Date, now: Date, maxGap: TimeInterval) -> [Row] {
+    guard now.timeIntervalSince(lastTick) > maxGap else { return rows }
+    return rows.map { row in
+        if row.done || row.exited { return row }
+        var r = row
+        r.lastPercentChange = now
+        r.stalled = false
+        return r
+    }
+}
+
 // Pure: stop when everything is done, or everything left is stalled or has exited (never wait forever).
 func shouldStop(_ rows: [Row]) -> Bool {
     let active = rows.filter { !$0.done }
-    return active.isEmpty || active.allSatisfy { $0.stalled || $0.exited }
+    return active.isEmpty || active.allSatisfy { $0.stalled || $0.exited || $0.state.phase == .failed }
 }
 
 // Without Accessibility trust every window read comes back empty, so nothing could be monitored.
@@ -431,6 +507,24 @@ func runStepSelftest() -> Never {
     named.state.phase = .downloading; named.state.percent = 10
     print("log-phase-change: \(logLine(named, elapsed: 5, last: l2.key).line ?? "none")")
 
+    let failedTexts: [(role: String, name: String)] = [
+        ("AXStaticText", "Download Failed"), ("AXStaticText", "Dreamweaver(21.8.3)"),
+        ("AXStaticText", "We are unable to reach Adobe servers…"), ("AXStaticText", "(Error Code: 107)"),
+        ("AXButton", "Retry"), ("AXButton", "Cancel")]
+    let fl = step(fresh(), texts: failedTexts, gone: false, now: now, previousKey: nil, threshold: 300)
+    print("step-failed: kill=\(fl.kill) done=\(fl.row.done)")
+    print("failed-message: \(classify(failedTexts).message)")
+    print("failed-label: \(rowLabel(fl.row) == "failed")")
+
+    var sleepy = fresh(301); sleepy.stalled = true
+    var finished = fresh(301); finished.done = true
+    let woke = resumeAfterGap([sleepy], lastTick: now.addingTimeInterval(-400), now: now, maxGap: 30)
+    print("gap-after-sleep: stalled=\(woke[0].stalled)")
+    let normal = resumeAfterGap([sleepy], lastTick: now.addingTimeInterval(-1), now: now, maxGap: 30)
+    print("gap-normal-tick: stalled=\(normal[0].stalled)")
+    let skipped = resumeAfterGap([finished], lastTick: now.addingTimeInterval(-400), now: now, maxGap: 30)
+    print("gap-skips-done-rows: done=\(skipped[0].done)")
+
     var done = fresh(); done.done = true
     var stalled = fresh(); stalled.stalled = true
     var exited = fresh(); exited.exited = true
@@ -439,6 +533,8 @@ func runStepSelftest() -> Never {
     print("stop-done-and-downloading: \(shouldStop([done, fresh()]))")
     print("stop-waiting-not-stalled: \(shouldStop([fresh()]))")
     print("stop-exited-only: \(shouldStop([exited]))")
+    print("stop-done-and-failed: \(shouldStop([done, fl.row]))")
+    print("stop-failed-and-downloading: \(shouldStop([fl.row, fresh()]))")
     print("stop-empty: \(shouldStop([]))")
     print("trust-untrusted: \(trustExitStatus(false).map { String($0) } ?? "none")")
     print("trust-trusted: \(trustExitStatus(true).map { String($0) } ?? "none")")
@@ -499,6 +595,7 @@ let started = Date()
 let tty = isatty(STDOUT_FILENO) != 0
 let pids = CommandLine.arguments.dropFirst().compactMap { pid_t($0) }
 var rows = pids.map { Row(pid: $0, lastPercentChange: started) }
+var lastTickAt = started
 var lastPress: [pid_t: Date] = [:]   // when Continue was last pressed for each PID
 var lastKey: [pid_t: String] = [:]     // phase + percent: a change resets the stall clock
 var lastLabel: [pid_t: String] = [:]   // what was last printed for a row when not on a terminal
@@ -506,6 +603,8 @@ var drawnLines = 0
 
 func tick() {
     let now = Date()
+    rows = resumeAfterGap(rows, lastTick: lastTickAt, now: now, maxGap: 30)   // do not treat a sleep as a stall
+    lastTickAt = now
     for i in rows.indices where !rows[i].done && !rows[i].exited {
         if interrupted != 0 { break }   // Ctrl-C waits for at most the read in progress
         let pid = rows[i].pid
@@ -558,20 +657,14 @@ for r in rows where r.done {
     print("SAVED \(r.state.savedPath) SHA256 \(r.state.checksum)")
 }
 for r in rows where !r.done {
-    print("\(r.exited ? "EXITED" : (r.stalled ? "STALLED" : "INCOMPLETE")) \(rowTitle(r))")
+    if r.state.phase == .failed && !r.exited {
+        print("FAILED \(rowTitle(r)): \(r.state.message) (delete its incomplete .pkg and download it again)")
+    } else {
+        print("\(r.exited ? "EXITED" : (r.stalled ? "STALLED" : "INCOMPLETE")) \(rowTitle(r))")
+    }
 }
 exit(interrupted != 0 ? 130 : (rows.allSatisfy { $0.done } ? 0 : 1))
 SWIFT
-
-# True only for a process that is still a live Adobe Package Downloader. This keeps us from signalling
-# a recycled PID (the helper has already quit each downloader as it finished) and treats zombies as gone.
-isOurDownloader() {
-    [[ "$(ps -o command= -p "$1" 2>/dev/null)" == *"Adobe Package Downloader.app"* ]]
-}
-
-waitForReturn() {
-    read -r "?Press Return when all downloads are complete..." || exit 1
-}
 
 if ! swiftc -O "$helperDir/clicker.swift" -o "$helperDir/clicker" 2>"$helperDir/swiftc.log"; then
     echo "ERROR: could not build the click helper (are the Xcode Command Line Tools installed?):"
@@ -584,7 +677,7 @@ else
     trap '' INT
     "$helperDir/clicker" "${pids[@]}"
     monitorStatus=$?
-    trap - INT
+    trap cancelRun INT TERM
     case $monitorStatus in
         0)
             echo "All downloads complete."
@@ -601,8 +694,7 @@ else
             waitForReturn
             ;;
         130)
-            echo "Interrupted. Any downloader still running has been left open; its disk image is still mounted."
-            exit 130
+            cancelRun
             ;;
         *)
             echo "WARNING: the progress monitor stopped unexpectedly (status $monitorStatus)."
@@ -611,29 +703,11 @@ else
             ;;
     esac
 fi
+# --- helper section (end)
 
-#Quit only the downloader processes this script launched that are still running, and wait for them to exit
-for p in "${pids[@]}"; do
-    isOurDownloader "$p" && kill "$p" 2>/dev/null
-done
-for _ in $(seq 1 10); do
-    alive=0
-    for p in "${pids[@]}"; do isOurDownloader "$p" && alive=1; done
-    [ "$alive" -eq 0 ] && break
-    sleep 1
-done
-
-#Eject all downloader disk images
-ejectFailed=0
-for v in "${volumes[@]}"; do
-    if ! /usr/bin/hdiutil detach "$v" >/dev/null 2>&1; then
-        sleep 2
-        if ! /usr/bin/hdiutil detach -force "$v" >/dev/null 2>&1; then
-            echo "WARNING: could not eject '$v'"
-            ejectFailed=1
-        fi
-    fi
-done
+#Quit the downloaders that are still running, then eject all downloader disk images
+quitDownloaders
+ejectVolumes
 
 # Ask if user wants to delete the DMGs
 if [ "$ejectFailed" -eq 1 ]; then

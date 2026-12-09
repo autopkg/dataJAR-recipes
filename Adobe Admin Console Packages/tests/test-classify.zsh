@@ -72,11 +72,19 @@ log-title-appears: [00:03] Photoshop(27.1): loading 0%
 log-unchanged: none
 log-continue-showing: [00:04] Photoshop(27.1): ready 0%
 log-phase-change: [00:05] Photoshop(27.1): downloading 10%
+step-failed: kill=false done=false
+failed-message: We are unable to reach Adobe servers… (Error Code: 107)
+failed-label: true
+gap-after-sleep: stalled=false
+gap-normal-tick: stalled=true
+gap-skips-done-rows: done=true
 stop-all-done: true
 stop-done-and-stalled: true
 stop-done-and-downloading: false
 stop-waiting-not-stalled: false
 stop-exited-only: true
+stop-done-and-failed: true
+stop-failed-and-downloading: false
 stop-empty: true
 trust-untrusted: 2
 trust-trusted: none

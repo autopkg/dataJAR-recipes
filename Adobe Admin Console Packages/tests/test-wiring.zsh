@@ -1,15 +1,16 @@
 #!/bin/zsh
 # Tests how AdobeCCMassDownloader.sh reacts to the helper's exit status.
-# The section between "helperDir=$(mktemp -d)" and "#Eject all downloader disk images"
-# is run in a driver with a stubbed swiftc/clicker and a dummy PID, so nothing is mounted,
-# launched or killed.
+# The cleanup functions and the helper section of the script are run in a driver with a stubbed
+# swiftc/clicker, stubbed quitDownloaders/ejectVolumes and a dummy PID, so nothing is mounted,
+# launched, ejected or killed.
 here=${0:A:h}
 script="$here/../AdobeCCMassDownloader.sh"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-/usr/bin/awk '/^helperDir=\$\(mktemp -d\)$/ {on=1} /^#Eject all downloader disk images$/ {on=0} on' "$script" > "$work/section.zsh"
-[ -s "$work/section.zsh" ] || { echo "FAIL: could not extract the helper section"; exit 1; }
+/usr/bin/awk '/^# --- cleanup functions \(begin\)$/ {on=1} on {print} /^# --- cleanup functions \(end\)$/ {on=0}' "$script" > "$work/functions.zsh"
+/usr/bin/awk '/^# --- helper section \(begin\)$/ {on=1} on {print} /^# --- helper section \(end\)$/ {on=0}' "$script" > "$work/section.zsh"
+[ -s "$work/functions.zsh" ] && [ -s "$work/section.zsh" ] || { echo "FAIL: could not extract the cleanup functions and helper section (markers missing)"; exit 1; }
 
 # run_case <stub-exit-status|build-fail> <stdin-text>  -> sets out, rc
 run_case() {
@@ -19,6 +20,10 @@ run_case() {
 helperDir=""
 pids=(999999)
 volumes=()
+$(cat "$work/functions.zsh")
+# Stubs replace the real clean-up so the test can see that it was asked for
+quitDownloaders() { echo QUIT-CALLED; }
+ejectVolumes() { echo EJECT-CALLED; }
 # Stub compiler: writes a fake helper that exits with the wanted status
 swiftc() {
     [ "$stub" = build-fail ] && { echo "stub compile error" >&2; return 1; }
@@ -62,7 +67,7 @@ run_case 1 $'n\n'
 expect "status 1, answer n: keeps downloaders open and waits for Return" "$([ $rc -eq 1 ] && lacks REACHED_EJECT)"
 
 run_case 130 ""
-expect "status 130: exits 130 without ejecting" "$([ $rc -eq 130 ] && lacks REACHED_EJECT)"
+expect "status 130 (Ctrl-C): quits the downloaders, ejects the disk images, exits 130" "$([ $rc -eq 130 ] && [ -n "$(has QUIT-CALLED)" ] && [ -n "$(has EJECT-CALLED)" ] && [ -n "$(lacks REACHED_EJECT)" ] && [ -n "$(has 'files have been kept')" ] && echo ok)"
 
 run_case 2 $'\n'
 expect "status 2 (no Accessibility): explains, then waits for Return" "$(reached && has 'Accessibility')"
@@ -75,6 +80,22 @@ expect "unexpected status: warns, then waits for Return" "$(reached && has 'stop
 
 run_case 3 ""
 expect "unexpected status: really does wait for Return" "$([ $rc -eq 1 ] && lacks REACHED_EJECT)"
+
+# A real Ctrl-C while the script is waiting at a prompt must cancel the whole run too
+cat > "$work/interrupt.py" <<'PYX'
+import subprocess, sys, time, signal
+p = subprocess.Popen(["zsh", sys.argv[1]], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+time.sleep(2.5)                      # helper stub has exited with status 1 and the script is reading the answer
+p.send_signal(signal.SIGINT)
+try:
+    out, _ = p.communicate(timeout=15)
+except subprocess.TimeoutExpired:
+    p.kill(); out, _ = p.communicate(); out += "\nTIMED OUT"
+print(out); print("RC=%d" % p.returncode)
+PYX
+run_case 1 ""     # builds the driver; its output is not used
+out=$(python3 -I "$work/interrupt.py" "$work/driver.zsh" 2>&1)
+expect "Ctrl-C at the quit-anyway prompt: quits the downloaders, ejects, exits 130" "$([[ "$out" == *RC=130* ]] && [[ "$out" == *QUIT-CALLED* ]] && [[ "$out" == *EJECT-CALLED* ]] && [[ "$out" != *REACHED_EJECT* ]] && echo ok)"
 
 run_case build-fail $'\n'
 expect "helper build failure: says so, then waits for Return" "$(reached && has 'could not build the click helper')"

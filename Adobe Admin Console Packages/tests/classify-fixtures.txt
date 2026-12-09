@@ -42,3 +42,14 @@ AXStaticText | Adobe Package Downloader
 
 # waiting-empty
 # expect: waiting - - | continue=false saved=-
+
+# failed
+# NOTE: built from the downloader's own UI strings (found in the app bundle), not captured from a live failure.
+AXStaticText | Download Failed
+AXStaticText | Dreamweaver(21.8.3)
+AXStaticText | We are unable to reach Adobe servers…
+AXStaticText | (Error Code: 107)
+AXButton | Retry
+AXButton | Cancel
+AXStaticText | Adobe Package Downloader
+# expect: failed - Dreamweaver(21.8.3) | continue=false saved=-
