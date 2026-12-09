@@ -203,7 +203,8 @@ func classify(_ texts: [(role: String, name: String)]) -> WindowState {
     var st = WindowState()
     var isComplete = false, isVerifying = false, isDownloading = false, isFailed = false
     var rest: [String] = []
-    let boilerplate = ["SHA-256", "Package successfully", "Your ", "Click below", "Calculating", "Adobe Package Downloader"]
+    let boilerplate = ["SHA-256", "Package successfully", "Your ", "Click below", "Calculating", "Adobe Package Downloader",
+                       "Proxy authentication", "Download Options", "Initiating download"]
     for (role, raw) in texts {
         let name = raw.trimmingCharacters(in: .whitespaces)
         if name.isEmpty { continue }
@@ -277,22 +278,56 @@ func isStalled(lastChange: Date, now: Date, threshold: TimeInterval) -> Bool {
     return now.timeIntervalSince(lastChange) > threshold
 }
 
+// Unicode bars and ellipsis count as "wide" in terminals set to treat ambiguous-width characters as double;
+// AACP_ASCII=1 switches the dashboard to plain ASCII for those.
+var asciiOnly = false
+func glyph(_ unicode: String, _ ascii: String) -> String {
+    return asciiOnly ? ascii : unicode
+}
+
 func bar(_ pct: Int, width: Int = 16) -> String {
     let filled = max(0, min(100, pct)) * width / 100
-    return "[" + String(repeating: "█", count: filled) + String(repeating: "░", count: width - filled) + "]"
+    return "[" + String(repeating: glyph("█", "#"), count: filled) + String(repeating: glyph("░", "-"), count: width - filled) + "]"
+}
+
+// Shorten a title to `width` characters. A trailing version "(21.8.3)" is kept and the product name is
+// trimmed instead, so "Substance 3D Designer(16.1.0)" stays recognisable.
+func fitTitle(_ t: String, _ width: Int) -> String {
+    if t.count <= width { return t }
+    if let open = t.lastIndex(of: "(") {
+        let version = String(t[open...])
+        if version.count < width - 2 {
+            return String(t[..<open].prefix(width - version.count - 1)) + glyph("…", "~") + version
+        }
+    }
+    return String(t.prefix(width - 1)) + glyph("…", "~")
 }
 
 func pad(_ s: String, _ width: Int) -> String {
-    let t = s.count > width ? String(s.prefix(width - 1)) + "…" : s
-    return t + String(repeating: " ", count: width - t.count)
+    return s + String(repeating: " ", count: max(0, width - s.count))
 }
 
 func clock(_ t: TimeInterval) -> String {
-    return String(format: "%02d:%02d", Int(t) / 60, Int(t) % 60)
+    let secs = Int(t)
+    if secs >= 3600 { return String(format: "%d:%02d:%02d", secs / 3600, (secs % 3600) / 60, secs % 60) }
+    return String(format: "%02d:%02d", secs / 60, secs % 60)
 }
 
 func rowTitle(_ r: Row) -> String {
     return r.state.title.isEmpty ? "PID \(r.pid)" : r.state.title
+}
+
+// Two downloaders for the same title (another platform or language) would look identical: add the PID.
+func duplicateTitles(_ rows: [Row]) -> Set<String> {
+    var seen = Set<String>(), dups = Set<String>()
+    for r in rows where !r.state.title.isEmpty {
+        if !seen.insert(r.state.title).inserted { dups.insert(r.state.title) }
+    }
+    return dups
+}
+
+func displayName(_ r: Row, _ dups: Set<String>) -> String {
+    return dups.contains(r.state.title) ? "\(r.state.title) #\(r.pid)" : rowTitle(r)
 }
 
 func rowPercent(_ r: Row) -> Int {
@@ -300,7 +335,7 @@ func rowPercent(_ r: Row) -> Int {
 }
 
 func rowLabel(_ r: Row) -> String {
-    if r.done { return "done ✔" }
+    if r.done { return glyph("done ✔", "done") }
     if r.exited { return "exited" }
     if r.state.phase == .failed { return "failed" }
     if r.stalled { return "stalled" }
@@ -308,11 +343,15 @@ func rowLabel(_ r: Row) -> String {
     return r.state.phase.rawValue
 }
 
-// One row of the dashboard, cut to fit `width` columns (the ETA is dropped first, then the end is trimmed)
-// so a line never wraps and throws off the redraw.
-func rowLine(_ r: Row, width: Int) -> String {
+// One row of the dashboard, cut to fit `width` columns. The title column adapts so that, in an 80 column
+// window, the longest row (title, bar, label and a time estimate) still fits; if it does not, the estimate
+// goes first and then the end of the line.
+func rowLine(_ r: Row, width: Int, dups: Set<String> = []) -> String {
     let live = !r.done && !r.exited && !r.stalled && r.state.phase != .failed
-    let base = " \(pad(rowTitle(r), 28)) \(bar(rowPercent(r))) \(String(format: "%3d", rowPercent(r)))%  \(rowLabel(r))"
+    let titleWidth = max(16, min(30, width - 1 - 56))
+    let suffix = dups.contains(r.state.title) ? " #\(r.pid)" : ""
+    let name = fitTitle(rowTitle(r), titleWidth - suffix.count) + suffix
+    let base = " \(pad(name, titleWidth)) \(bar(rowPercent(r))) \(String(format: "%3d", rowPercent(r)))%  \(rowLabel(r))"
     let eta = live ? r.state.eta : ""
     let full = eta.isEmpty ? base : base + "  \(eta)"
     return String((full.count <= width - 1 ? full : base).prefix(width - 1))
@@ -324,18 +363,25 @@ func render(_ rows: [Row], elapsed: TimeInterval, tty: Bool, width: Int = 80, he
     let erase = tty ? "\u{1B}[2K" : ""
     let doneCount = rows.filter { $0.done }.count
     let overall = rows.isEmpty ? 0 : rows.map { rowPercent($0) }.reduce(0, +) / rows.count
+    let header = String("Adobe CC downloads    \(doneCount)/\(rows.count) complete".prefix(width - 1))
+    let overallLine = String(" Overall \(bar(overall)) \(String(format: "%3d", overall))%   elapsed \(clock(elapsed))".prefix(width - 1))
+    let maxLines = height == Int.max ? Int.max : max(1, height - 1)   // never fill the last line: it would scroll
+    if maxLines < 4 {   // far too small for rows: just the totals (or only the overall line in a one or two line window)
+        let tiny = maxLines >= 2 ? [header, overallLine] : [overallLine]
+        return tiny.map { erase + $0 + "\n" }.joined()
+    }
+    let dups = duplicateTitles(rows)
     var shown = rows
     var hidden = 0
-    let maxLines = height == Int.max ? Int.max : max(4, height - 1)   // never fill the last line: it would scroll
     if maxLines != Int.max && rows.count + 2 > maxLines {
         let capacity = maxLines - 3
         shown = Array((rows.filter { !$0.done } + rows.filter { $0.done }).prefix(capacity))
         hidden = rows.count - shown.count
     }
-    var lines = [String("Adobe CC downloads    \(doneCount)/\(rows.count) complete".prefix(width - 1))]
-    lines += shown.map { rowLine($0, width: width) }
+    var lines = [header]
+    lines += shown.map { rowLine($0, width: width, dups: dups) }
     if hidden > 0 { lines.append(String(" ... \(hidden) more not shown (window too small)".prefix(width - 1))) }
-    lines.append(String(" Overall \(bar(overall)) \(String(format: "%3d", overall))%   elapsed \(clock(elapsed))".prefix(width - 1)))
+    lines.append(overallLine)
     return lines.map { erase + $0 + "\n" }.joined()
 }
 
@@ -347,16 +393,17 @@ func progressKey(_ st: WindowState) -> String {
 
 // Pure: press Continue when it is showing and was never pressed, or was pressed `interval` seconds ago
 // and is still there (the window was probably not ready for the first press).
-func shouldPressContinue(hasContinue: Bool, lastPress: Date?, now: Date, interval: TimeInterval) -> Bool {
+// If the window changed since the press (for example to a proxy prompt) the press did something, so do not repeat it.
+func shouldPressContinue(hasContinue: Bool, lastPress: Date?, now: Date, interval: TimeInterval, sameScreen: Bool = true) -> Bool {
     guard hasContinue else { return false }
     guard let last = lastPress else { return true }
-    return now.timeIntervalSince(last) >= interval
+    return sameScreen && now.timeIntervalSince(last) >= interval
 }
 
 // Pure: the line to print when output is not a terminal, or nil when nothing changed since `last`.
 // A line is also printed when a title first becomes known, so a log never leaves a PID without a name.
-func logLine(_ r: Row, elapsed: TimeInterval, last: String?) -> (line: String?, key: String) {
-    let key = "\(rowTitle(r)): \(rowLabel(r))"
+func logLine(_ r: Row, elapsed: TimeInterval, last: String?, dups: Set<String> = []) -> (line: String?, key: String) {
+    let key = "\(displayName(r, dups)): \(rowLabel(r))"
     if key == last { return (nil, key) }
     return ("[\(clock(elapsed))] \(key) \(rowPercent(r))%", key)
 }
@@ -368,6 +415,10 @@ func step(_ row: Row, texts: [(role: String, name: String)], gone: Bool, now: Da
     var r = row
     if r.done || r.exited { return (r, previousKey, false) }
     if gone { r.exited = true; return (r, previousKey, false) }
+    if texts.isEmpty {   // a live window that could not be read (timeout, or still opening): keep what we knew
+        r.stalled = r.state.phase != .failed && isStalled(lastChange: r.lastPercentChange, now: now, threshold: threshold)
+        return (r, previousKey, false)
+    }
     var st = classify(texts)
     if st.title.isEmpty { st.title = r.state.title }
     let key = progressKey(st)   // any change resets the stall clock
@@ -454,6 +505,24 @@ func runRenderSelftest() -> Never {
     print("render-compact-lines: \(compact.split(separator: "\n").count)")
     print("render-compact-hides-done: \(!compact.contains("Title21(1.0)") && compact.contains("Title1(1.0)"))")
     print("render-compact-note: \(compact.contains("4 more not shown"))")
+
+    // 80 columns: a row with a time estimate must still show the estimate
+    var withEta = WindowState(); withEta.phase = .downloading; withEta.percent = 63; withEta.title = "Photoshop(27.1)"; withEta.eta = "2-4 minutes left"
+    let r80 = render([Row(pid: 1, state: withEta, lastPercentChange: now)], elapsed: 5, tty: false, width: 80)
+    print("render-eta-fits-80: \(r80.contains("2-4 minutes left") && r80.components(separatedBy: "\n").allSatisfy { $0.count <= 79 })")
+    var longTitle = WindowState(); longTitle.phase = .downloading; longTitle.percent = 5; longTitle.title = "Substance 3D Designer(16.1.0)"
+    let rl = render([Row(pid: 1, state: longTitle, lastPercentChange: now)], elapsed: 1, tty: false, width: 80)
+    print("render-titles-keep-version: \(rl.contains("(16.1.0)"))")
+    var twin = WindowState(); twin.phase = .downloading; twin.percent = 5; twin.title = "Audition(26.5.4)"
+    let rd = render([Row(pid: 11, state: twin, lastPercentChange: now), Row(pid: 12, state: twin, lastPercentChange: now)], elapsed: 1, tty: false, width: 80)
+    print("render-duplicate-titles: \(rd.contains("#11") && rd.contains("#12"))")
+    print("render-tiny-height: \(render(rows, elapsed: 1, tty: false, width: 80, height: 3).split(separator: "\n").count)")
+    asciiOnly = true
+    let ascii = render(rows, elapsed: 252, tty: false, width: 80)
+    asciiOnly = false
+    print("render-ascii: \(ascii.unicodeScalars.allSatisfy { $0.value < 128 })")
+    print("clock-minutes: \(clock(125))")
+    print("clock-hours: \(clock(3725))")
     exit(0)
 }
 
@@ -489,11 +558,18 @@ func runStepSelftest() -> Never {
     print("step-stall-eta-change-resets: stalled=\(etaMoved.row.stalled)")
     let kept = step(fresh(title: "Photoshop(27.1)"), texts: [("AXStaticText", "Downloading (10%)")], gone: false, now: now, previousKey: nil, threshold: 300)
     print("step-title-kept: \(kept.row.state.title)")
+    var known = WindowState(); known.phase = .downloading; known.percent = 50; known.title = "Photoshop(27.1)"
+    let empty = step(Row(pid: 1, state: known, lastPercentChange: now.addingTimeInterval(-301)), texts: [], gone: false,
+                     now: now, previousKey: "k", threshold: 300)
+    print("step-empty-read: phase=\(empty.row.state.phase.rawValue) key-kept=\(empty.key == "k") stalled=\(empty.row.stalled)")
+    print("title-ignores-screen-headers: \(classify([("AXStaticText", "Proxy authentication required"), ("AXStaticText", "Dreamweaver(21.8.3)"), ("AXButton", "Continue")]).title)")
 
     print("continue-first: \(shouldPressContinue(hasContinue: true, lastPress: nil, now: now, interval: 10))")
     print("continue-too-soon: \(shouldPressContinue(hasContinue: true, lastPress: now.addingTimeInterval(-5), now: now, interval: 10))")
     print("continue-after-10s: \(shouldPressContinue(hasContinue: true, lastPress: now.addingTimeInterval(-10), now: now, interval: 10))")
     print("continue-not-showing: \(shouldPressContinue(hasContinue: false, lastPress: nil, now: now, interval: 10))")
+    print("continue-same-screen: \(shouldPressContinue(hasContinue: true, lastPress: now.addingTimeInterval(-10), now: now, interval: 10, sameScreen: true))")
+    print("continue-changed-screen: \(shouldPressContinue(hasContinue: true, lastPress: now.addingTimeInterval(-10), now: now, interval: 10, sameScreen: false))")
 
     let unnamed = fresh()
     var named = fresh(title: "Photoshop(27.1)")
@@ -506,6 +582,9 @@ func runStepSelftest() -> Never {
     print("log-continue-showing: \(logLine(ready, elapsed: 4, last: l2.key).line ?? "none")")
     named.state.phase = .downloading; named.state.percent = 10
     print("log-phase-change: \(logLine(named, elapsed: 5, last: l2.key).line ?? "none")")
+    var twinState = WindowState(); twinState.title = "Audition(26.5.4)"; twinState.phase = .downloading; twinState.percent = 5
+    let twinRow = Row(pid: 11, state: twinState, lastPercentChange: now)
+    print("log-duplicate-titles: \(logLine(twinRow, elapsed: 1, last: nil, dups: ["Audition(26.5.4)"]).line ?? "none")")
 
     let failedTexts: [(role: String, name: String)] = [
         ("AXStaticText", "Download Failed"), ("AXStaticText", "Dreamweaver(21.8.3)"),
@@ -587,6 +666,8 @@ if let code = trustExitStatus(AXIsProcessTrusted()) {
     print("The downloader windows cannot be read, so nothing would be monitored.")
     exit(code)
 }
+asciiOnly = ProcessInfo.processInfo.environment["AACP_ASCII"] != nil
+AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 1.0)   // the per-window timeout alone may not cover every element
 var interrupted: sig_atomic_t = 0
 signal(SIGINT) { _ in interrupted = 1 }
 
@@ -596,6 +677,7 @@ let tty = isatty(STDOUT_FILENO) != 0
 let pids = CommandLine.arguments.dropFirst().compactMap { pid_t($0) }
 var rows = pids.map { Row(pid: $0, lastPercentChange: started) }
 var lastTickAt = started
+var pressScreen: [pid_t: String] = [:]   // what the window showed when Continue was pressed
 var lastPress: [pid_t: Date] = [:]   // when Continue was last pressed for each PID
 var lastKey: [pid_t: String] = [:]     // phase + percent: a change resets the stall clock
 var lastLabel: [pid_t: String] = [:]   // what was last printed for a row when not on a terminal
@@ -613,11 +695,14 @@ func tick() {
         if !gone {
             let snap = snapshot(pid)
             texts = snap.texts
+            let screen = snap.texts.map { $0.name }.joined(separator: "|")
             if let button = snap.cont,
-               shouldPressContinue(hasContinue: true, lastPress: lastPress[pid], now: now, interval: 10),
+               shouldPressContinue(hasContinue: true, lastPress: lastPress[pid], now: now, interval: 10,
+                                   sameScreen: pressScreen[pid] == screen),
                AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
                 if lastPress[pid] == nil { rows[i].lastPercentChange = now }   // only the first press counts as progress
                 lastPress[pid] = now
+                pressScreen[pid] = screen
             }
         }
         let result = step(rows[i], texts: texts, gone: gone, now: now, previousKey: lastKey[pid], threshold: stallThreshold)
@@ -637,7 +722,7 @@ func draw() {
         drawnLines = text.filter { $0 == "\n" }.count
     } else {
         for r in rows {
-            let entry = logLine(r, elapsed: elapsed, last: lastLabel[r.pid])
+            let entry = logLine(r, elapsed: elapsed, last: lastLabel[r.pid], dups: duplicateTitles(rows))
             lastLabel[r.pid] = entry.key
             if let line = entry.line { print(line) }
         }
@@ -653,14 +738,15 @@ while interrupted == 0 {
 }
 
 if !tty { print("\(rows.filter { $0.done }.count)/\(rows.count) complete") }
+let dupNames = duplicateTitles(rows)
 for r in rows where r.done {
     print("SAVED \(r.state.savedPath) SHA256 \(r.state.checksum)")
 }
 for r in rows where !r.done {
     if r.state.phase == .failed && !r.exited {
-        print("FAILED \(rowTitle(r)): \(r.state.message) (delete its incomplete .pkg and download it again)")
+        print("FAILED \(displayName(r, dupNames)): \(r.state.message) (delete its incomplete .pkg and download it again)")
     } else {
-        print("\(r.exited ? "EXITED" : (r.stalled ? "STALLED" : "INCOMPLETE")) \(rowTitle(r))")
+        print("\(r.exited ? "EXITED" : (r.stalled ? "STALLED" : "INCOMPLETE")) \(displayName(r, dupNames))")
     }
 }
 exit(interrupted != 0 ? 130 : (rows.allSatisfy { $0.done } ? 0 : 1))

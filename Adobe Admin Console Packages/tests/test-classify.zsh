@@ -49,6 +49,13 @@ render-width-fits: true
 render-compact-lines: 23
 render-compact-hides-done: true
 render-compact-note: true
+render-eta-fits-80: true
+render-titles-keep-version: true
+render-duplicate-titles: true
+render-tiny-height: 2
+render-ascii: true
+clock-minutes: 02:05
+clock-hours: 1:02:05
 X
 expect_output "render and stall detection" "$work/render-expected.txt" --selftest-render
 
@@ -63,15 +70,20 @@ step-stall-same-key-301s: stalled=true
 step-stall-progress-resets: stalled=false
 step-stall-eta-change-resets: stalled=false
 step-title-kept: Photoshop(27.1)
+step-empty-read: phase=downloading key-kept=true stalled=true
+title-ignores-screen-headers: Dreamweaver(21.8.3)
 continue-first: true
 continue-too-soon: false
 continue-after-10s: true
 continue-not-showing: false
+continue-same-screen: true
+continue-changed-screen: false
 log-first: [00:00] PID 1: loading 0%
 log-title-appears: [00:03] Photoshop(27.1): loading 0%
 log-unchanged: none
 log-continue-showing: [00:04] Photoshop(27.1): ready 0%
 log-phase-change: [00:05] Photoshop(27.1): downloading 10%
+log-duplicate-titles: [00:01] Audition(26.5.4) #11: downloading 5%
 step-failed: kill=false done=false
 failed-message: We are unable to reach Adobe servers… (Error Code: 107)
 failed-label: true
@@ -94,6 +106,11 @@ expect_output "monitor step, stop rule, trust check" "$work/step-expected.txt" -
 # 4. real processes: a vanished PID is EXITED (exit 1); Ctrl-C returns 130 and leaves other PIDs alone
 sleep 2 & gone=$!
 rc=0; "$work/clicker" $gone > "$work/gone.txt" 2>&1 < /dev/null || rc=$?
+if [ $rc -eq 2 ]; then
+    echo "SKIP: real-process tests need Accessibility permission for this terminal (System Settings > Privacy & Security > Accessibility)"
+    kill $gone 2>/dev/null
+    exit $failed
+fi
 if [ $rc -eq 1 ] && grep -q "^EXITED PID $gone\$" "$work/gone.txt" && ! grep -q "^SAVED" "$work/gone.txt"; then
     echo "PASS: vanished PID is reported EXITED with status 1"
 else
