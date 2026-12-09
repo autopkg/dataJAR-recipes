@@ -1,0 +1,44 @@
+# Window texts captured from a live Adobe Package Downloader (2026-12-09).
+# Block format:  "# name", then "AXRole | text" lines, then "# expect: <phase> <pct> <title> | continue=<bool> saved=<path>"
+# "-" stands for "none". Blocks are separated by a blank line.
+
+# downloading
+AXStaticText | Downloading (55%)
+AXStaticText | 2-4 minutes left
+AXProgressIndicator |
+AXStaticText | Dreamweaver(21.8.3)
+AXStaticText | Click below to learn more about creating and managing packages
+AXButton | Learn more
+AXStaticText | Adobe Package Downloader
+# expect: downloading 55 Dreamweaver(21.8.3) | continue=false saved=-
+
+# verifying
+AXStaticText | Verifying package (96%)
+AXStaticText | finishing up
+AXProgressIndicator |
+AXStaticText | Dreamweaver(21.8.3)
+AXStaticText | Calculating SHA-256 checksum…
+AXStaticText | Adobe Package Downloader
+# expect: verifying 96 Dreamweaver(21.8.3) | continue=false saved=-
+
+# complete
+AXStaticText | Download Complete
+AXStaticText | Dreamweaver(21.8.3)
+AXStaticText | Saved: /Users/x/Downloads/Dreamweaver(21.8.3)_en_US_MACUNIVERSAL.pkg
+AXStaticText | Package successfully downloaded
+AXStaticText | Your Dreamweaver(21.8.3) package is ready for use.
+AXStaticText | SHA-256 CHECKSUM
+AXStaticText | c47546244afd0b5a6bfd525f1c1ad96d3471841d2490f10b0425a61350ba7660
+AXButton | Copy
+AXButton | Close
+AXButton | Open in Finder
+AXStaticText | Adobe Package Downloader
+# expect: complete 100 Dreamweaver(21.8.3) | continue=false saved=/Users/x/Downloads/Dreamweaver(21.8.3)_en_US_MACUNIVERSAL.pkg
+
+# waiting-continue
+AXButton | Continue
+AXStaticText | Adobe Package Downloader
+# expect: waiting - - | continue=true saved=-
+
+# waiting-empty
+# expect: waiting - - | continue=false saved=-

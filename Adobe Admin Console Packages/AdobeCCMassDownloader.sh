@@ -131,13 +131,93 @@ func descendants(_ e: AXUIElement) -> [AXUIElement] {
     return out
 }
 
+// ---- Window state ------------------------------------------------------------
+enum Phase: String { case waiting, downloading, verifying, complete }
+
+struct WindowState {
+    var phase: Phase = .waiting
+    var percent: Int? = nil
+    var eta = ""
+    var title = ""
+    var savedPath = ""
+    var checksum = ""
+    var hasContinue = false
+}
+
+func percentIn(_ s: String) -> Int? {
+    guard let open = s.firstIndex(of: "("), let pct = s.firstIndex(of: "%"), open < pct else { return nil }
+    return Int(s[s.index(after: open)..<pct])
+}
+
+// Pure: turns the (role, text) pairs found in one downloader window into a WindowState.
+func classify(_ texts: [(role: String, name: String)]) -> WindowState {
+    var st = WindowState()
+    var isComplete = false, isVerifying = false, isDownloading = false
+    var rest: [String] = []
+    let boilerplate = ["SHA-256", "Package successfully", "Your ", "Click below", "Calculating", "Adobe Package Downloader"]
+    for (role, raw) in texts {
+        let name = raw.trimmingCharacters(in: .whitespaces)
+        if name.isEmpty { continue }
+        if role == "AXButton" {
+            if name == "Continue" { st.hasContinue = true }
+            continue
+        }
+        if name == "Download Complete" { isComplete = true }
+        else if name.hasPrefix("Verifying package") { isVerifying = true; st.percent = percentIn(name) ?? st.percent }
+        else if name.hasPrefix("Downloading (") { isDownloading = true; st.percent = percentIn(name) ?? st.percent }
+        else if name.hasPrefix("Saved: ") { st.savedPath = String(name.dropFirst(7)) }
+        else if name.count == 64 && name.allSatisfy({ $0.isHexDigit }) { st.checksum = name }
+        else if name.hasSuffix(" left") || name == "finishing up" { st.eta = name }
+        else if boilerplate.contains(where: { name.hasPrefix($0) }) { continue }
+        else { rest.append(name) }
+    }
+    if isComplete { st.phase = .complete; st.percent = 100 }
+    else if isVerifying { st.phase = .verifying }
+    else if isDownloading { st.phase = .downloading }
+    // Titles look like "Dreamweaver(21.8.3)"; prefer the first text with "(<digit>", else the first leftover text.
+    st.title = rest.first(where: { $0.range(of: #"^\S.*\(\d"#, options: .regularExpression) != nil }) ?? rest.first ?? ""
+    return st
+}
+
+func describe(_ s: WindowState) -> String {
+    let pct = s.percent.map { String($0) } ?? "-"
+    return "\(s.phase.rawValue) \(pct) \(s.title.isEmpty ? "-" : s.title) | continue=\(s.hasContinue) saved=\(s.savedPath.isEmpty ? "-" : s.savedPath)"
+}
+
+// --selftest <fixtures>: prints "<scenario>: <describe(classify(texts))>" for every fixture block.
+func runSelftest(_ path: String) -> Never {
+    guard let content = try? String(contentsOfFile: path, encoding: .utf8) else {
+        print("cannot read \(path)"); exit(2)
+    }
+    var name = ""
+    var texts: [(role: String, name: String)] = []
+    for line in content.components(separatedBy: "\n") {
+        if line.hasPrefix("# expect:") {
+            print("\(name): \(describe(classify(texts)))")
+            name = ""; texts = []
+            continue
+        }
+        if line.hasPrefix("# ") {
+            let n = String(line.dropFirst(2))
+            if n.range(of: "^[a-z][a-z0-9-]*$", options: .regularExpression) != nil { name = n; texts = [] }
+            continue
+        }
+        if let bar = line.firstIndex(of: "|") {
+            let role = line[..<bar].trimmingCharacters(in: .whitespaces)
+            let text = line[line.index(after: bar)...].trimmingCharacters(in: .whitespaces)
+            texts.append((role: role, name: text))
+        }
+    }
+    exit(0)
+}
+
 // Returns (state, dump). state: clicked | downloading | waiting
 func check(_ pid: pid_t) -> (String, String) {
     let app = AXUIElementCreateApplication(pid)
     let windows = (attr(app, "AXWindows") as? [AXUIElement]) ?? []
     if windows.isEmpty { return ("waiting (no window)", "") }
     var dump = ""
-    var progress = false
+    var texts: [(role: String, name: String)] = []
     for w in windows {
         for e in descendants(w) {
             let role = str(e, "AXRole")
@@ -150,11 +230,15 @@ func check(_ pid: pid_t) -> (String, String) {
                     return ("clicked", "")
                 }
             }
-            if name.contains("remaining") { progress = true }
+            texts.append((role: role, name: name))
         }
     }
-    if progress { return ("downloading", "") }
+    if classify(texts).phase != .waiting { return ("downloading", "") }
     return ("waiting (no Continue yet)", dump)
+}
+
+if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--selftest" {
+    runSelftest(CommandLine.arguments[2])
 }
 
 if !AXIsProcessTrusted() {
