@@ -357,6 +357,14 @@ func rowLine(_ r: Row, width: Int, dups: Set<String> = []) -> String {
     return String((full.count <= width - 1 ? full : base).prefix(width - 1))
 }
 
+// A stick man waiting for the downloads. He stands, and every eighth second glances at his watch for two;
+// when everything is finished he cheers. Plain ASCII, so it is fine with AACP_ASCII=1 too.
+func waiterPose(elapsed: TimeInterval, allDone: Bool) -> [String] {
+    if allDone { return ["  \\O/", "   |       all done!", "  / \\"] }
+    if (Int(elapsed) / 2) % 4 == 3 { return ["   O", "  /|\\_[o]   is it done yet?", "  / \\"] }
+    return ["   O", "  /|\\      still waiting...", "  / \\"]
+}
+
 // Pure: the dashboard text. With tty, every line starts with "erase line"; the caller moves the cursor up.
 // When the rows do not fit in `height` lines, finished rows are hidden first, then the rest are cut off.
 func render(_ rows: [Row], elapsed: TimeInterval, tty: Bool, width: Int = 80, height: Int = Int.max) -> String {
@@ -382,6 +390,12 @@ func render(_ rows: [Row], elapsed: TimeInterval, tty: Bool, width: Int = 80, he
     lines += shown.map { rowLine($0, width: width, dups: dups) }
     if hidden > 0 { lines.append(String(" ... \(hidden) more not shown (window too small)".prefix(width - 1))) }
     lines.append(overallLine)
+    // The stick man goes under the bars, on a terminal, and only when there are spare lines for him
+    let pose = waiterPose(elapsed: elapsed, allDone: !rows.isEmpty && rows.allSatisfy { $0.done })
+    if tty && lines.count + 1 + pose.count <= maxLines {
+        lines.append("")
+        lines += pose.map { String($0.prefix(width - 1)) }
+    }
     return lines.map { erase + $0 + "\n" }.joined()
 }
 
@@ -523,6 +537,24 @@ func runRenderSelftest() -> Never {
     print("render-ascii: \(ascii.unicodeScalars.allSatisfy { $0.value < 128 })")
     print("clock-minutes: \(clock(125))")
     print("clock-hours: \(clock(3725))")
+
+    // the stick man
+    let withArt = render(rows, elapsed: 0, tty: true, width: 80, height: 24)
+    print("art-shown-with-room: \(withArt.contains("/|\\") && withArt.contains("still waiting..."))")
+    print("art-hidden-when-tight: \(!compact.contains("/|\\"))")
+    print("art-hidden-not-tty: \(!render(rows, elapsed: 0, tty: false, width: 80, height: 24).contains("/|\\"))")
+    let watch = render(rows, elapsed: 6, tty: true, width: 80, height: 24)
+    print("art-two-poses: \(watch.contains("is it done yet?") && !withArt.contains("is it done yet?"))")
+    var allDoneRows = rows
+    for i in allDoneRows.indices { allDoneRows[i].done = true }
+    print("art-done-pose: \(render(allDoneRows, elapsed: 0, tty: true, width: 80, height: 24).contains("all done!"))")
+    asciiOnly = true
+    let artAscii = render(rows, elapsed: 6, tty: true, width: 80, height: 24).replacingOccurrences(of: "\u{1B}[2K", with: "")
+    asciiOnly = false
+    print("art-ascii: \(artAscii.unicodeScalars.allSatisfy { $0.value < 128 })")
+    let narrowArt = render(rows, elapsed: 6, tty: true, width: 30, height: 24)
+        .components(separatedBy: "\n").map { $0.replacingOccurrences(of: "\u{1B}[2K", with: "") }
+    print("art-width-fits: \(narrowArt.allSatisfy { $0.count <= 29 })")
     exit(0)
 }
 

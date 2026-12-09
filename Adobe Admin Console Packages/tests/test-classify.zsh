@@ -56,6 +56,13 @@ render-tiny-height: 2
 render-ascii: true
 clock-minutes: 02:05
 clock-hours: 1:02:05
+art-shown-with-room: true
+art-hidden-when-tight: true
+art-hidden-not-tty: true
+art-two-poses: true
+art-done-pose: true
+art-ascii: true
+art-width-fits: true
 X
 expect_output "render and stall detection" "$work/render-expected.txt" --selftest-render
 
