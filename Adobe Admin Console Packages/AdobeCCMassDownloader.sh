@@ -211,60 +211,199 @@ func runSelftest(_ path: String) -> Never {
     exit(0)
 }
 
-// Returns (state, dump). state: clicked | downloading | waiting
-func check(_ pid: pid_t) -> (String, String) {
+// ---- Dashboard ---------------------------------------------------------------
+struct Row {
+    var pid: pid_t
+    var state = WindowState()
+    var lastPercentChange: Date
+    var stalled = false
+    var exited = false
+    var done = false
+}
+
+func isStalled(lastChange: Date, now: Date, threshold: TimeInterval) -> Bool {
+    return now.timeIntervalSince(lastChange) > threshold
+}
+
+func bar(_ pct: Int, width: Int = 16) -> String {
+    let filled = max(0, min(100, pct)) * width / 100
+    return "[" + String(repeating: "█", count: filled) + String(repeating: "░", count: width - filled) + "]"
+}
+
+func pad(_ s: String, _ width: Int) -> String {
+    let t = s.count > width ? String(s.prefix(width - 1)) + "…" : s
+    return t + String(repeating: " ", count: width - t.count)
+}
+
+func clock(_ t: TimeInterval) -> String {
+    return String(format: "%02d:%02d", Int(t) / 60, Int(t) % 60)
+}
+
+func rowTitle(_ r: Row) -> String {
+    return r.state.title.isEmpty ? "PID \(r.pid)" : r.state.title
+}
+
+func rowPercent(_ r: Row) -> Int {
+    return r.done ? 100 : (r.state.percent ?? 0)
+}
+
+func rowLabel(_ r: Row) -> String {
+    if r.done { return "done ✔" }
+    if r.exited { return "exited" }
+    if r.stalled { return "stalled" }
+    return r.state.phase.rawValue
+}
+
+// Pure: the dashboard text. With tty, every line starts with "erase line"; the caller moves the cursor up.
+func render(_ rows: [Row], elapsed: TimeInterval, tty: Bool) -> String {
+    let erase = tty ? "\u{1B}[2K" : ""
+    let doneCount = rows.filter { $0.done }.count
+    let overall = rows.isEmpty ? 0 : rows.map { rowPercent($0) }.reduce(0, +) / rows.count
+    var lines = ["Adobe CC downloads    \(doneCount)/\(rows.count) complete"]
+    for r in rows {
+        let live = !r.done && !r.exited && !r.stalled
+        let eta = live ? r.state.eta : ""
+        lines.append(" \(pad(rowTitle(r), 28)) \(bar(rowPercent(r))) \(String(format: "%3d", rowPercent(r)))%  \(rowLabel(r))" + (eta.isEmpty ? "" : "  \(eta)"))
+    }
+    lines.append(" Overall \(bar(overall)) \(String(format: "%3d", overall))%   elapsed \(clock(elapsed))")
+    return lines.map { erase + $0 + "\n" }.joined()
+}
+
+func matchCount(_ pattern: String, in s: String) -> Int {
+    guard let re = try? NSRegularExpression(pattern: pattern) else { return -1 }
+    return re.numberOfMatches(in: s, range: NSRange(s.startIndex..., in: s))
+}
+
+// --selftest-render: facts about render()/isStalled() for three fixed rows.
+func runRenderSelftest() -> Never {
+    let now = Date()
+    var a = WindowState(); a.phase = .downloading; a.percent = 63; a.title = "Photoshop(27.1)"; a.eta = "2-4 minutes left"
+    var b = WindowState(); b.phase = .verifying; b.percent = 96; b.title = "Illustrator(30.0)"
+    var c = WindowState(); c.phase = .complete; c.percent = 100; c.title = "Dreamweaver(21.8.3)"
+    let rows = [Row(pid: 1, state: a, lastPercentChange: now),
+                Row(pid: 2, state: b, lastPercentChange: now),
+                Row(pid: 3, state: c, lastPercentChange: now, done: true)]
+    let plain = render(rows, elapsed: 252, tty: false)
+    let tty = render(rows, elapsed: 252, tty: true)
+    print("render-count: \(plain.contains("1/3 complete"))")
+    print("render-bars: \(matchCount("\\[[█░]{16}\\]", in: plain))")
+    print("render-bar-63: \(plain.contains("[██████████░░░░░░]"))")
+    print("render-escape-notty: \(plain.contains("\u{1B}"))")
+    print("render-escape-tty: \(tty.contains("\u{1B}"))")
+    print("stalled-299: \(isStalled(lastChange: now.addingTimeInterval(-299), now: now, threshold: 300))")
+    print("stalled-301: \(isStalled(lastChange: now.addingTimeInterval(-301), now: now, threshold: 300))")
+    exit(0)
+}
+
+// ---- Reading windows ---------------------------------------------------------
+// Every (role, text) pair in the PID's windows, plus the Continue button if one is showing.
+func snapshot(_ pid: pid_t) -> (texts: [(role: String, name: String)], cont: AXUIElement?) {
     let app = AXUIElementCreateApplication(pid)
-    let windows = (attr(app, "AXWindows") as? [AXUIElement]) ?? []
-    if windows.isEmpty { return ("waiting (no window)", "") }
-    var dump = ""
     var texts: [(role: String, name: String)] = []
-    for w in windows {
+    var cont: AXUIElement? = nil
+    for w in (attr(app, "AXWindows") as? [AXUIElement]) ?? [] {
         for e in descendants(w) {
             let role = str(e, "AXRole")
             var name = str(e, "AXTitle")
             if name.isEmpty { name = str(e, "AXValue") }
             if name.isEmpty { name = str(e, "AXDescription") }
-            dump += "    \(role) | \(name)\n"
-            if role == "AXButton" && name == "Continue" {
-                if AXUIElementPerformAction(e, kAXPressAction as CFString) == .success {
-                    return ("clicked", "")
-                }
-            }
+            if role == "AXButton" && name == "Continue" && cont == nil { cont = e }
             texts.append((role: role, name: name))
         }
     }
-    if classify(texts).phase != .waiting { return ("downloading", "") }
-    return ("waiting (no Continue yet)", dump)
+    return (texts, cont)
+}
+
+// True when the process has gone, or is a zombie waiting to be reaped (kill(pid, 0) would still succeed).
+func processGone(_ pid: pid_t) -> Bool {
+    var info = proc_bsdinfo()
+    let n = proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, Int32(MemoryLayout<proc_bsdinfo>.size))
+    return n <= 0 || info.pbi_status == 5   // 5 = SZOMB
 }
 
 if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--selftest" {
     runSelftest(CommandLine.arguments[2])
 }
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--selftest-render" {
+    runRenderSelftest()
+}
 
+// ---- Monitor -----------------------------------------------------------------
+// Presses Continue where it shows, follows every downloader, quits each one (only the PIDs we were
+// given, i.e. the ones the script launched) as soon as its window says "Download Complete".
+// Exit status: 0 every download complete, 1 some stalled or exited unfinished, 130 interrupted.
 if !AXIsProcessTrusted() {
     print("WARNING: this terminal is not trusted for Accessibility (System Settings > Privacy & Security > Accessibility)")
 }
+var interrupted: sig_atomic_t = 0
+signal(SIGINT) { _ in interrupted = 1 }
+
+let stallThreshold: TimeInterval = 300
+let started = Date()
+let tty = isatty(STDOUT_FILENO) != 0
 let pids = CommandLine.arguments.dropFirst().compactMap { pid_t($0) }
-var handled = Set<pid_t>()
-var last: [pid_t: String] = [:]
-let end = Date().addingTimeInterval(120)
-while Date() < end && handled.count < pids.count {
-    for pid in pids where !handled.contains(pid) {
-        let (state, dump) = check(pid)
-        if last[pid] != state {   // only report when the state itself changes
-            print("PID \(pid): \(state)")
-            if !dump.isEmpty { print(dump, terminator: "") }
-            last[pid] = state
+var rows = pids.map { Row(pid: $0, lastPercentChange: started) }
+var clicked = Set<pid_t>()
+var lastKey: [pid_t: String] = [:]     // phase + percent: a change resets the stall clock
+var lastLabel: [pid_t: String] = [:]   // what was last printed for a row when not on a terminal
+var drawnLines = 0
+
+func tick() {
+    let now = Date()
+    for i in rows.indices where !rows[i].done && !rows[i].exited {
+        let pid = rows[i].pid
+        if processGone(pid) { rows[i].exited = true; continue }
+        let snap = snapshot(pid)
+        if let button = snap.cont, !clicked.contains(pid),
+           AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
+            clicked.insert(pid)
+            rows[i].lastPercentChange = now
         }
-        if state == "clicked" || state == "downloading" { handled.insert(pid) }
+        var st = classify(snap.texts)
+        if st.title.isEmpty { st.title = rows[i].state.title }
+        let key = "\(st.phase.rawValue)-\(st.percent ?? -1)"
+        if key != lastKey[pid] { lastKey[pid] = key; rows[i].lastPercentChange = now }
+        rows[i].state = st
+        rows[i].stalled = isStalled(lastChange: rows[i].lastPercentChange, now: now, threshold: stallThreshold)
+        if st.phase == .complete {
+            rows[i].done = true
+            rows[i].stalled = false
+            _ = kill(pid, SIGTERM)
+        }
     }
+}
+
+func draw() {
+    let elapsed = Date().timeIntervalSince(started)
+    if tty {
+        if drawnLines > 0 { print("\u{1B}[\(drawnLines)A", terminator: "") }
+        print(render(rows, elapsed: elapsed, tty: true), terminator: "")
+        drawnLines = rows.count + 2
+    } else {
+        for r in rows where lastLabel[r.pid] != rowLabel(r) {
+            lastLabel[r.pid] = rowLabel(r)
+            print("[\(clock(elapsed))] \(rowTitle(r)): \(rowLabel(r)) \(rowPercent(r))%")
+        }
+    }
+    fflush(stdout)
+}
+
+while interrupted == 0 {
+    tick()
+    draw()
+    let active = rows.filter { !$0.done }
+    if active.isEmpty || active.allSatisfy({ $0.stalled || $0.exited }) { break }
     Thread.sleep(forTimeInterval: 1)
 }
-for pid in pids where !handled.contains(pid) {
-    print("NOT HANDLED: PID \(pid)")
+
+if !tty { print("\(rows.filter { $0.done }.count)/\(rows.count) complete") }
+for r in rows where r.done {
+    print("SAVED \(r.state.savedPath) SHA256 \(r.state.checksum)")
 }
-print("Handled \(handled.count) of \(pids.count) downloaders")
-exit(handled.count == pids.count ? 0 : 1)
+for r in rows where !r.done {
+    print("\(r.exited ? "EXITED" : (r.stalled ? "STALLED" : "INCOMPLETE")) \(rowTitle(r))")
+}
+exit(interrupted != 0 ? 130 : (rows.allSatisfy { $0.done } ? 0 : 1))
 SWIFT
 
 if ! swiftc -O "$helperDir/clicker.swift" -o "$helperDir/clicker" 2>"$helperDir/swiftc.log"; then
