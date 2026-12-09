@@ -45,7 +45,7 @@ Downloading each title by hand from the Adobe Package Downloader gets slow when 
 * macOS, running the script with `zsh` (the default shell, `/bin/zsh`).
 * One or more Adobe Admin Console downloader disk images (named `*_Downloader.dmg`) in a single folder, for example `~/Downloads`. See [Quick start guide](#quick-start-guide), step 1, for downloading these from the Adobe Admin Console.
 * Xcode Command Line Tools (`xcode-select --install`), as the script builds a small helper with `swiftc` to press **Continue**. If the helper cannot be built, the script tells you and you click **Continue** in each downloader window yourself.
-* Accessibility permission for the app running the script (such as Terminal), in System Settings > Privacy & Security > Accessibility, so the helper can press **Continue**. Without it the script warns you and you click **Continue** yourself.
+* Accessibility permission for the app running the script (such as Terminal), in System Settings > Privacy & Security > Accessibility, so the helper can press **Continue** and read the progress of each downloader. Without it the script says so and cannot show progress: click **Continue** in each window yourself, watch the downloader windows, and press Return when every download has finished.
 
 ### Usage
 1. Run `./AdobeCCMassDownloader.sh` (no sudo needed).
@@ -61,7 +61,7 @@ Downloading each title by hand from the Adobe Package Downloader gets slow when 
     Overall [███████░░░░░░░░░]  46%   elapsed 04:12
    ```
    A downloader goes through `downloading`, then `verifying` (a SHA-256 check), then `done`. The script quits each downloader only once its window says **Download Complete**, so you do not need to press Return. Quitting a downloader early would leave an incomplete `.pkg` that fails when imported (`pkgutil` reports `Could not open package for expansion`), and while a download is running the `.pkg` already shows its full size, so do not rely on the file size.
-1. A downloader whose progress has not changed for 5 minutes is shown as `stalled` and left open, and the others carry on. Once every other download has finished, the script lists the stalled (or exited) titles and asks whether to quit them and continue. Answer `n` to keep them open, finish them by hand and press Return when they are done. Press Ctrl-C at any time to stop monitoring; downloaders still running are left open.
+1. A downloader whose progress has not changed for 5 minutes is shown as `stalled` and left open, and the others carry on. Once every other download has finished, the script lists the stalled (or exited) titles and asks whether to quit them and continue. Answer `n` to keep them open, finish them by hand and press Return when they are done. Only answer `y` for downloaders that have really stopped, as quitting one that is still downloading leaves an incomplete `.pkg`. Press Ctrl-C at any time to stop monitoring; downloaders still running are left open. With many titles the dashboard needs a terminal window with enough lines; when it is too small it hides the finished titles first and then the rest, and long lines are shortened so they do not wrap.
 1. When every download is complete the script prints the path and SHA-256 checksum of each saved `.pkg`, quits only the downloaders it started, ejects the disk images, and offers to delete the `*_Downloader.dmg` files.
 1. Carry on from step 2 of the [Quick start guide](#quick-start-guide): create the overrides, then run `AdobeAdminConsolePackagesImporter.py`.
 

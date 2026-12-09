@@ -254,19 +254,75 @@ func rowLabel(_ r: Row) -> String {
     return r.state.phase.rawValue
 }
 
+// One row of the dashboard, cut to fit `width` columns (the ETA is dropped first, then the end is trimmed)
+// so a line never wraps and throws off the redraw.
+func rowLine(_ r: Row, width: Int) -> String {
+    let live = !r.done && !r.exited && !r.stalled
+    let base = " \(pad(rowTitle(r), 28)) \(bar(rowPercent(r))) \(String(format: "%3d", rowPercent(r)))%  \(rowLabel(r))"
+    let eta = live ? r.state.eta : ""
+    let full = eta.isEmpty ? base : base + "  \(eta)"
+    return String((full.count <= width - 1 ? full : base).prefix(width - 1))
+}
+
 // Pure: the dashboard text. With tty, every line starts with "erase line"; the caller moves the cursor up.
-func render(_ rows: [Row], elapsed: TimeInterval, tty: Bool) -> String {
+// When the rows do not fit in `height` lines, finished rows are hidden first, then the rest are cut off.
+func render(_ rows: [Row], elapsed: TimeInterval, tty: Bool, width: Int = 80, height: Int = Int.max) -> String {
     let erase = tty ? "\u{1B}[2K" : ""
     let doneCount = rows.filter { $0.done }.count
     let overall = rows.isEmpty ? 0 : rows.map { rowPercent($0) }.reduce(0, +) / rows.count
-    var lines = ["Adobe CC downloads    \(doneCount)/\(rows.count) complete"]
-    for r in rows {
-        let live = !r.done && !r.exited && !r.stalled
-        let eta = live ? r.state.eta : ""
-        lines.append(" \(pad(rowTitle(r), 28)) \(bar(rowPercent(r))) \(String(format: "%3d", rowPercent(r)))%  \(rowLabel(r))" + (eta.isEmpty ? "" : "  \(eta)"))
+    var shown = rows
+    var hidden = 0
+    let maxLines = height == Int.max ? Int.max : max(4, height - 1)   // never fill the last line: it would scroll
+    if maxLines != Int.max && rows.count + 2 > maxLines {
+        let capacity = maxLines - 3
+        shown = Array((rows.filter { !$0.done } + rows.filter { $0.done }).prefix(capacity))
+        hidden = rows.count - shown.count
     }
-    lines.append(" Overall \(bar(overall)) \(String(format: "%3d", overall))%   elapsed \(clock(elapsed))")
+    var lines = [String("Adobe CC downloads    \(doneCount)/\(rows.count) complete".prefix(width - 1))]
+    lines += shown.map { rowLine($0, width: width) }
+    if hidden > 0 { lines.append(String(" ... \(hidden) more not shown (window too small)".prefix(width - 1))) }
+    lines.append(String(" Overall \(bar(overall)) \(String(format: "%3d", overall))%   elapsed \(clock(elapsed))".prefix(width - 1)))
     return lines.map { erase + $0 + "\n" }.joined()
+}
+
+// Pure: the per-row update for one tick. Never kills or touches a row that is already done or exited;
+// asks for a kill only when the window itself says "Download Complete".
+func step(_ row: Row, texts: [(role: String, name: String)], gone: Bool, now: Date, previousKey: String?,
+          threshold: TimeInterval) -> (row: Row, key: String?, kill: Bool) {
+    var r = row
+    if r.done || r.exited { return (r, previousKey, false) }
+    if gone { r.exited = true; return (r, previousKey, false) }
+    var st = classify(texts)
+    if st.title.isEmpty { st.title = r.state.title }
+    let key = "\(st.phase.rawValue)-\(st.percent ?? -1)"   // a change of phase or percent resets the stall clock
+    if key != previousKey { r.lastPercentChange = now }
+    r.state = st
+    r.stalled = isStalled(lastChange: r.lastPercentChange, now: now, threshold: threshold)
+    if st.phase == .complete {
+        r.done = true
+        r.stalled = false
+        return (r, key, true)
+    }
+    return (r, key, false)
+}
+
+// Pure: stop when everything is done, or everything left is stalled or has exited (never wait forever).
+func shouldStop(_ rows: [Row]) -> Bool {
+    let active = rows.filter { !$0.done }
+    return active.isEmpty || active.allSatisfy { $0.stalled || $0.exited }
+}
+
+// Without Accessibility trust every window read comes back empty, so nothing could be monitored.
+func trustExitStatus(_ trusted: Bool) -> Int32? {
+    return trusted ? nil : 2
+}
+
+func terminalSize() -> (cols: Int, rows: Int) {
+    var ws = winsize()
+    if ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) == 0 && ws.ws_col > 0 && ws.ws_row > 0 {
+        return (Int(ws.ws_col), Int(ws.ws_row))
+    }
+    return (80, 24)
 }
 
 func matchCount(_ pattern: String, in s: String) -> Int {
@@ -292,6 +348,65 @@ func runRenderSelftest() -> Never {
     print("render-escape-tty: \(tty.contains("\u{1B}"))")
     print("stalled-299: \(isStalled(lastChange: now.addingTimeInterval(-299), now: now, threshold: 300))")
     print("stalled-301: \(isStalled(lastChange: now.addingTimeInterval(-301), now: now, threshold: 300))")
+
+    // Narrow terminal: no line may reach 80 columns (it would wrap)
+    let narrow = render(rows, elapsed: 252, tty: true, width: 80, height: 24)
+        .components(separatedBy: "\n").map { $0.replacingOccurrences(of: "\u{1B}[2K", with: "") }
+    print("render-width-fits: \(narrow.allSatisfy { $0.count <= 79 })")
+
+    // 24 rows in a 24-line window: 20 unfinished rows + header + note + overall = 23 lines, finished rows hidden
+    var many: [Row] = []
+    for n in 1...24 {
+        var st = WindowState(); st.title = "Title\(n)(1.0)"
+        if n > 20 { st.phase = .complete; st.percent = 100; many.append(Row(pid: pid_t(n), state: st, lastPercentChange: now, done: true)) }
+        else { st.phase = .downloading; st.percent = 10; st.eta = "2-4 minutes left"; many.append(Row(pid: pid_t(n), state: st, lastPercentChange: now)) }
+    }
+    let compact = render(many, elapsed: 5, tty: true, width: 80, height: 24)
+    print("render-compact-lines: \(compact.split(separator: "\n").count)")
+    print("render-compact-hides-done: \(!compact.contains("Title21(1.0)") && compact.contains("Title1(1.0)"))")
+    print("render-compact-note: \(compact.contains("4 more not shown"))")
+    exit(0)
+}
+
+// --selftest-step: facts about step(), shouldStop() and trustExitStatus().
+func runStepSelftest() -> Never {
+    let now = Date()
+    let dl: [(role: String, name: String)] = [("AXStaticText", "Downloading (50%)"), ("AXStaticText", "Photoshop(27.1)")]
+    let ver: [(role: String, name: String)] = [("AXStaticText", "Verifying package (98%)"), ("AXStaticText", "Photoshop(27.1)")]
+    let wait: [(role: String, name: String)] = [("AXButton", "Continue")]
+    let comp: [(role: String, name: String)] = [("AXStaticText", "Download Complete"), ("AXStaticText", "Photoshop(27.1)")]
+    func fresh(_ ageSeconds: TimeInterval = 0, title: String = "") -> Row {
+        var st = WindowState(); st.title = title
+        return Row(pid: 1, state: st, lastPercentChange: now.addingTimeInterval(-ageSeconds))
+    }
+    func show(_ name: String, _ r: (row: Row, key: String?, kill: Bool)) {
+        print("\(name): kill=\(r.kill) done=\(r.row.done)")
+    }
+    show("step-complete", step(fresh(), texts: comp, gone: false, now: now, previousKey: nil, threshold: 300))
+    show("step-verifying", step(fresh(), texts: ver, gone: false, now: now, previousKey: nil, threshold: 300))
+    show("step-waiting", step(fresh(), texts: wait, gone: false, now: now, previousKey: nil, threshold: 300))
+    let g = step(fresh(), texts: [], gone: true, now: now, previousKey: nil, threshold: 300)
+    print("step-gone: kill=\(g.kill) exited=\(g.row.exited) done=\(g.row.done)")
+    var already = fresh(); already.done = true
+    print("step-done-row-complete-again: kill=\(step(already, texts: comp, gone: false, now: now, previousKey: "complete-100", threshold: 300).kill)")
+    let same = step(fresh(301), texts: dl, gone: false, now: now, previousKey: "downloading-50", threshold: 300)
+    print("step-stall-same-key-301s: stalled=\(same.row.stalled)")
+    let moved = step(fresh(301), texts: [("AXStaticText", "Downloading (51%)")], gone: false, now: now, previousKey: "downloading-50", threshold: 300)
+    print("step-stall-progress-resets: stalled=\(moved.row.stalled)")
+    let kept = step(fresh(title: "Photoshop(27.1)"), texts: [("AXStaticText", "Downloading (10%)")], gone: false, now: now, previousKey: nil, threshold: 300)
+    print("step-title-kept: \(kept.row.state.title)")
+
+    var done = fresh(); done.done = true
+    var stalled = fresh(); stalled.stalled = true
+    var exited = fresh(); exited.exited = true
+    print("stop-all-done: \(shouldStop([done, done]))")
+    print("stop-done-and-stalled: \(shouldStop([done, stalled]))")
+    print("stop-done-and-downloading: \(shouldStop([done, fresh()]))")
+    print("stop-waiting-not-stalled: \(shouldStop([fresh()]))")
+    print("stop-exited-only: \(shouldStop([exited]))")
+    print("stop-empty: \(shouldStop([]))")
+    print("trust-untrusted: \(trustExitStatus(false).map { String($0) } ?? "none")")
+    print("trust-trusted: \(trustExitStatus(true).map { String($0) } ?? "none")")
     exit(0)
 }
 
@@ -327,13 +442,18 @@ if CommandLine.arguments.count == 3 && CommandLine.arguments[1] == "--selftest" 
 if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--selftest-render" {
     runRenderSelftest()
 }
+if CommandLine.arguments.count == 2 && CommandLine.arguments[1] == "--selftest-step" {
+    runStepSelftest()
+}
 
 // ---- Monitor -----------------------------------------------------------------
 // Presses Continue where it shows, follows every downloader, quits each one (only the PIDs we were
 // given, i.e. the ones the script launched) as soon as its window says "Download Complete".
-// Exit status: 0 every download complete, 1 some stalled or exited unfinished, 130 interrupted.
-if !AXIsProcessTrusted() {
+// Exit status: 0 every download complete, 1 some stalled or exited unfinished, 2 no Accessibility trust, 130 interrupted.
+if let code = trustExitStatus(AXIsProcessTrusted()) {
     print("WARNING: this terminal is not trusted for Accessibility (System Settings > Privacy & Security > Accessibility)")
+    print("The downloader windows cannot be read, so nothing would be monitored.")
+    exit(code)
 }
 var interrupted: sig_atomic_t = 0
 signal(SIGINT) { _ in interrupted = 1 }
@@ -352,33 +472,32 @@ func tick() {
     let now = Date()
     for i in rows.indices where !rows[i].done && !rows[i].exited {
         let pid = rows[i].pid
-        if processGone(pid) { rows[i].exited = true; continue }
-        let snap = snapshot(pid)
-        if let button = snap.cont, !clicked.contains(pid),
-           AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
-            clicked.insert(pid)
-            rows[i].lastPercentChange = now
+        let gone = processGone(pid)
+        var texts: [(role: String, name: String)] = []
+        if !gone {
+            let snap = snapshot(pid)
+            texts = snap.texts
+            if let button = snap.cont, !clicked.contains(pid),
+               AXUIElementPerformAction(button, kAXPressAction as CFString) == .success {
+                clicked.insert(pid)
+                rows[i].lastPercentChange = now
+            }
         }
-        var st = classify(snap.texts)
-        if st.title.isEmpty { st.title = rows[i].state.title }
-        let key = "\(st.phase.rawValue)-\(st.percent ?? -1)"
-        if key != lastKey[pid] { lastKey[pid] = key; rows[i].lastPercentChange = now }
-        rows[i].state = st
-        rows[i].stalled = isStalled(lastChange: rows[i].lastPercentChange, now: now, threshold: stallThreshold)
-        if st.phase == .complete {
-            rows[i].done = true
-            rows[i].stalled = false
-            _ = kill(pid, SIGTERM)
-        }
+        let result = step(rows[i], texts: texts, gone: gone, now: now, previousKey: lastKey[pid], threshold: stallThreshold)
+        rows[i] = result.row
+        lastKey[pid] = result.key
+        if result.kill { _ = kill(pid, SIGTERM) }   // only ever a PID we were given, and only on "Download Complete"
     }
 }
 
 func draw() {
     let elapsed = Date().timeIntervalSince(started)
     if tty {
+        let size = terminalSize()
+        let text = render(rows, elapsed: elapsed, tty: true, width: size.cols, height: size.rows)
         if drawnLines > 0 { print("\u{1B}[\(drawnLines)A", terminator: "") }
-        print(render(rows, elapsed: elapsed, tty: true), terminator: "")
-        drawnLines = rows.count + 2
+        print(text + "\u{1B}[J", terminator: "")   // [J clears anything left below when the block shrinks
+        drawnLines = text.filter { $0 == "\n" }.count
     } else {
         for r in rows where lastLabel[r.pid] != rowLabel(r) {
             lastLabel[r.pid] = rowLabel(r)
@@ -391,8 +510,7 @@ func draw() {
 while interrupted == 0 {
     tick()
     draw()
-    let active = rows.filter { !$0.done }
-    if active.isEmpty || active.allSatisfy({ $0.stalled || $0.exited }) { break }
+    if shouldStop(rows) { break }
     Thread.sleep(forTimeInterval: 1)
 }
 
@@ -434,8 +552,14 @@ else
             ;;
         1)
             echo "Not every downloader finished (see the lines above)."
+            echo "Quitting a downloader that is still downloading leaves an incomplete .pkg. Only answer y for downloaders that have really stopped."
             read -r "quitAnyway?Quit these downloaders and continue anyway? (y/n): " || exit 1
             [[ "$quitAnyway" =~ ^[Yy] ]] || waitForReturn
+            ;;
+        2)
+            echo "The progress monitor could not read the downloader windows. Give this terminal Accessibility permission"
+            echo "(System Settings > Privacy & Security > Accessibility), or click Continue manually in each window."
+            waitForReturn
             ;;
         130)
             echo "Interrupted. Any downloader still running has been left open; its disk image is still mounted."

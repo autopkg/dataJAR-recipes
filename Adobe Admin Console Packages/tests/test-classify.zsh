@@ -45,7 +45,51 @@ render-escape-notty: false
 render-escape-tty: true
 stalled-299: false
 stalled-301: true
+render-width-fits: true
+render-compact-lines: 23
+render-compact-hides-done: true
+render-compact-note: true
 X
 expect_output "render and stall detection" "$work/render-expected.txt" --selftest-render
+
+# 3. per-row monitor step, stop rule and trust check (pure functions behind --selftest-step)
+cat > "$work/step-expected.txt" <<'X'
+step-complete: kill=true done=true
+step-verifying: kill=false done=false
+step-waiting: kill=false done=false
+step-gone: kill=false exited=true done=false
+step-done-row-complete-again: kill=false
+step-stall-same-key-301s: stalled=true
+step-stall-progress-resets: stalled=false
+step-title-kept: Photoshop(27.1)
+stop-all-done: true
+stop-done-and-stalled: true
+stop-done-and-downloading: false
+stop-waiting-not-stalled: false
+stop-exited-only: true
+stop-empty: true
+trust-untrusted: 2
+trust-trusted: none
+X
+expect_output "monitor step, stop rule, trust check" "$work/step-expected.txt" --selftest-step
+
+# 4. real processes: a vanished PID is EXITED (exit 1); Ctrl-C returns 130 and leaves other PIDs alone
+sleep 2 & gone=$!
+rc=0; "$work/clicker" $gone > "$work/gone.txt" 2>&1 < /dev/null || rc=$?
+if [ $rc -eq 1 ] && grep -q "^EXITED PID $gone\$" "$work/gone.txt" && ! grep -q "^SAVED" "$work/gone.txt"; then
+    echo "PASS: vanished PID is reported EXITED with status 1"
+else
+    echo "FAIL: vanished PID (rc=$rc)"; cat "$work/gone.txt"; failed=1
+fi
+sleep 60 & alive=$!
+"$work/clicker" $alive > "$work/int.txt" 2>&1 < /dev/null & mon=$!
+sleep 2; kill -INT $mon
+rc=0; wait $mon || rc=$?
+if [ $rc -eq 130 ] && kill -0 $alive 2>/dev/null; then
+    echo "PASS: Ctrl-C returns 130 and leaves the watched process running"
+else
+    echo "FAIL: Ctrl-C handling (rc=$rc)"; cat "$work/int.txt"; failed=1
+fi
+kill $alive 2>/dev/null
 
 exit $failed

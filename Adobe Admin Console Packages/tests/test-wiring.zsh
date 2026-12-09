@@ -46,7 +46,7 @@ run_case 0 ""
 expect "status 0: finishes by itself, no Return needed" "$(reached && has 'All downloads complete')"
 
 run_case 1 $'y\n'
-expect "status 1, answer y: continues" "$(reached && echo ok)"
+expect "status 1, answer y: continues, after warning about incomplete packages" "$(reached && has 'incomplete')"
 
 run_case 1 $'n\n\n'
 expect "status 1, answer n then Return: continues" "$(reached && echo ok)"
@@ -58,9 +58,15 @@ run_case 130 ""
 expect "status 130: exits 130 without ejecting" "$([ $rc -eq 130 ] && lacks REACHED_EJECT)"
 
 run_case 2 $'\n'
-expect "unexpected status: warns, then waits for Return" "$(reached && has 'stopped unexpectedly')"
+expect "status 2 (no Accessibility): explains, then waits for Return" "$(reached && has 'Accessibility')"
 
 run_case 2 ""
+expect "status 2: really does wait for Return, no quit-anyway question" "$([ $rc -eq 1 ] && [ -n "$(lacks REACHED_EJECT)" ] && [ -n "$(lacks 'continue anyway')" ] && echo ok)"
+
+run_case 3 $'\n'
+expect "unexpected status: warns, then waits for Return" "$(reached && has 'stopped unexpectedly')"
+
+run_case 3 ""
 expect "unexpected status: really does wait for Return" "$([ $rc -eq 1 ] && lacks REACHED_EJECT)"
 
 run_case build-fail $'\n'
