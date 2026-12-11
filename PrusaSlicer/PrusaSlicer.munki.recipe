@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Description</key>
-    <string>Downloads the latest version of Pulsar and imports it into Munki.</string>
+    <string>Downloads the latest version of PrusaSlicer and imports it into Munki.</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.munki.PrusaSlicer</string>
     <key>Input</key>
