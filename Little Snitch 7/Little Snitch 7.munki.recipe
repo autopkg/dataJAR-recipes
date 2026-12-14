@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Description</key>
-    <string>Downloads the latest version of Little Snitch 7 and imports into Munki. The uninstall stops the Little Snitch processes and launchd jobs and removes its leftover files, but macOS keeps the Little Snitch network extension registered. Remove it manually in System Settings &gt; General &gt; Login Items &amp; Extensions &gt; Network Extensions &gt; Delete Extension (https://obdev.at/support/littlesnitch/1l7o2).</string>
+    <string>Downloads the latest version of Little Snitch 7 and imports into Munki. The uninstall stops the Little Snitch processes and launchd jobs and removes its leftover files. macOS then removes the Little Snitch network extension at the next restart; until then it shows as terminated waiting to uninstall on reboot.</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.munki.Little Snitch 7</string>
     <key>Input</key>
@@ -49,11 +49,24 @@ exit 0
             <string>#!/bin/zsh --no-rcs
 # Little Snitch keeps launchd jobs and menu bar processes running after the app is removed.
 # Stop them first so the app can be removed and the leftovers cleaned up in the postuninstall_script.
-# The network/endpoint system extensions stay registered with macOS: Objective Development
-# only supports removing them via System Settings &gt; Login Items &amp; Extensions &gt; Network Extensions
+# The network/endpoint system extensions are removed by macOS at the next restart once the app is
+# gone (they show as terminated waiting to uninstall on reboot). To remove one sooner, use
+# System Settings &gt; Login Items &amp; Extensions &gt; Network Extensions
 # (see https://obdev.at/support/littlesnitch/1l7o2).
 
-# LaunchAgent: stop it first, otherwise launchd restarts the menu bar app when it is killed
+plists=(
+    "/Library/LaunchAgents/at.obdev.littlesnitch.agent.plist"
+    "/Library/LaunchDaemons/at.obdev.littlesnitch.daemon.plist"
+)
+
+# Remove the launchd plists first so nothing can reload the jobs once they are stopped
+for plist in "${plists[@]}"; do
+    if [[ -e "${plist}" || -L "${plist}" ]]; then
+        /bin/rm -f -- "${plist}"
+    fi
+done
+
+# LaunchAgent: stop it before killing the menu bar app, otherwise launchd restarts it
 console_uid=$(/usr/bin/stat -f %u /dev/console)
 if [[ "${console_uid}" -gt 0 ]]; then
     if /bin/launchctl print "gui/${console_uid}/at.obdev.littlesnitch.agent" &gt;/dev/null 2&gt;&amp;1; then
@@ -70,10 +83,19 @@ for label in "${labels[@]}"; do
     fi
 done
 
-# Menu bar app, agent, network monitor and software updater, for every logged-in user
-/usr/bin/pkill -f "/Applications/Little Snitch.app/" || true
+# Menu bar app, agent, network monitor and software updater, plus the daemon and its
+# networking helper (these run from Application Support, not from the app bundle)
+patterns=(
+    "/Applications/Little Snitch.app/"
+    "/Library/Application Support/Objective Development/Little Snitch/Components/"
+)
+for pattern in "${patterns[@]}"; do
+    /usr/bin/pkill -f "${pattern}" || true
+done
 /bin/sleep 2
-/usr/bin/pkill -9 -f "/Applications/Little Snitch.app/" || true
+for pattern in "${patterns[@]}"; do
+    /usr/bin/pkill -9 -f "${pattern}" || true
+done
 
 exit 0
 </string>
