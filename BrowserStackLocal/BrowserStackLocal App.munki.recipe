@@ -3,7 +3,11 @@
 <plist version="1.0">
 <dict>
     <key>Description</key>
-    <string>Downloads the latest version of the BrowserStackLocal.app and imports it into Munki.</string>
+    <string>Downloads the latest version of the BrowserStackLocal.app and imports it into Munki.
+
+Set DOWNLOAD_ARCH and SUPPORTED_ARCH to matching values:
+For Apple Silicon use: "/mac-arm64" in the DOWNLOAD_ARCH variable and "arm64" in the SUPPORTED_ARCH variable
+For Intel use: "" (empty) in the DOWNLOAD_ARCH variable and "x86_64" in the SUPPORTED_ARCH variable</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.munki.BrowserStackLocal App</string>
     <key>Input</key>
@@ -12,6 +16,8 @@
         <string>BrowserStackLocalApp</string>
         <key>MUNKI_REPO_SUBDIR</key>
         <string>apps/%NAME%</string>
+        <key>SUPPORTED_ARCH</key>
+        <string>x86_64</string>
         <key>pkginfo</key>
         <dict>
             <key>catalogs</key>
@@ -28,6 +34,10 @@
             <string>BrowserStackLocal</string>
             <key>name</key>
             <string>%NAME%</string>
+            <key>supported_architectures</key>
+            <array>
+                <string>%SUPPORTED_ARCH%</string>
+            </array>
             <key>unattended_install</key>
             <true/>
             <key>unattended_uninstall</key>
