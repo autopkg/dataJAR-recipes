@@ -2,8 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>Comment</key>
+    <string>education.ti.com has been returning a service outage page since December 2026, so https://education.ti.com/ticonnectce/downloads/ticonnectce-mac no longer returns the DMG. The URL is pinned to the TI CDN file (6.0.4.688) as an interim measure; revert to the education.ti.com URL once the TI site is restored.</string>
     <key>Description</key>
-    <string>Downloads the latest version of TI Connect CE.</string>
+    <string>Downloads TI Connect CE 6.0.4.688 from the TI CDN. The URL is pinned to this version until education.ti.com is restored, so newer releases will not be picked up.</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.download.TI Connect CE</string>
     <key>Input</key>
@@ -21,7 +23,7 @@
                 <key>filename</key>
                 <string>%NAME%.dmg</string>
                 <key>url</key>
-            <string>https://education.ti.com/ticonnectce/downloads/ticonnectce-mac</string>
+                <string>https://d13g8g4x8s9rc1.cloudfront.net/downloads/files/cdn/ti-connect/6.0.4/TIConnectCE-6.0.4.688.dmg</string>
             </dict>
             <key>Processor</key>
             <string>URLDownloader</string>

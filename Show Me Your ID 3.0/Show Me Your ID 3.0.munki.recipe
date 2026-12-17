@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Description</key>
-    <string>Downloads the latest version of Show Me Your ID 3.0 and imports into Munki.</string>
+    <string>DEPRECATED: this recipe is non functioning. HCS has removed the Show Me Your ID 3.0 download page and the app has not been updated since February 2023. HCS is consolidating its tools into HCS Toolkit for Mac (https://hcsonline.com/support/resources/apps/hcs-toolkit-for-mac). If you are interested in HCS Toolkit for Mac, please create recipes for it (download URL: https://updates.hcsonline.com/hcs-toolkit/HCS-Toolkit-latest.pkg.zip).</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.munki.Show Me Your ID 3.0</string>
     <key>Input</key>
@@ -33,11 +33,29 @@
         </dict>
     </dict>
     <key>MinimumVersion</key>
-    <string>0.6.0</string>
+    <string>1.1</string>
     <key>ParentRecipe</key>
     <string>com.github.dataJAR-recipes.download.Show Me Your ID 3.0</string>
     <key>Process</key>
     <array>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>warning_message</key>
+                <string>This recipe is non functioning and has been deprecated. HCS has removed the Show Me Your ID 3.0 download page and the app has not been updated since February 2023. HCS is consolidating its tools into HCS Toolkit for Mac (https://hcsonline.com/support/resources/apps/hcs-toolkit-for-mac). If you are interested in HCS Toolkit for Mac, please create recipes for it (download URL: https://updates.hcsonline.com/hcs-toolkit/HCS-Toolkit-latest.pkg.zip).</string>
+            </dict>
+            <key>Processor</key>
+            <string>DeprecationWarning</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>predicate</key>
+                <string>TRUEPREDICATE</string>
+            </dict>
+            <key>Processor</key>
+            <string>StopProcessingIf</string>
+        </dict>
         <dict>
             <key>Arguments</key>
             <dict>

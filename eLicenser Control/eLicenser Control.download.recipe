@@ -9,9 +9,9 @@
     <key>Input</key>
     <dict>
         <key>DOWNLOAD_URL</key>
-        <string>https://download.steinberg.net/downloads/eLicenserControl.dmg</string>
+        <string>https://steinberg.net/elc-mac</string>
         <key>NAME</key>
-        <string>eLicenser Control</string>
+        <string>eLicenserControl</string>
     </dict>
     <key>MinimumVersion</key>
     <string>0.5.0</string>
@@ -20,6 +20,8 @@
         <dict>
             <key>Arguments</key>
             <dict>
+                <key>filename</key>
+                <string>%NAME%.dmg</string>
                 <key>url</key>
                 <string>%DOWNLOAD_URL%</string>
             </dict>

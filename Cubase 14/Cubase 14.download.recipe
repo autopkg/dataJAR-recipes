@@ -19,11 +19,11 @@
             <key>Arguments</key>
             <dict>
                 <key>re_pattern</key>
-                <string>href=\"(https://download\.steinberg\.net/automated_updates/sda_downloads/([A-Za-z0-9]+(-[A-Za-z0-9]+)+)/Cubase_([0-9]+(\.[0-9]+)+)_Installer_mac\.dmg)\"</string>
+                <string>href="(https://download\.steinberg\.net/automated_updates/sda_downloads/([A-Za-z0-9]+(-[A-Za-z0-9]+)+)/Cubase_(14(\.[0-9]+)+)_Installer_mac\.dmg)"</string>
                 <key>result_output_var_name</key>
                 <string>match</string>
                 <key>url</key>
-                <string>https://o.steinberg.net/index.php?id=15405&amp;L=1</string>
+                <string>https://download.steinberg.net/downloads/software/cubase-14.html</string>
             </dict>
             <key>Processor</key>
             <string>URLTextSearcher</string>

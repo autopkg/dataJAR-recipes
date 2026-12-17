@@ -3,13 +3,17 @@
 <plist version="1.0">
     <dict>
         <key>Description</key>
-        <string>Downloads the latest version of XAMPP</string>
+        <string>Downloads the latest version of XAMPP (Apple Silicon only, Apache Friends no longer publish an Intel build).
+
+Set the PHP_VERSION variable to the PHP line to download, e.g. "8.5", "8.4" or "8.3".</string>
         <key>Identifier</key>
         <string>com.github.dataJAR-recipes.download.XAMPP</string>
         <key>Input</key>
         <dict>
             <key>NAME</key>
             <string>XAMPP</string>
+            <key>PHP_VERSION</key>
+            <string>8.5</string>
         </dict>
         <key>MinimumVersion</key>
         <string>1.1</string>
@@ -19,7 +23,7 @@
                 <key>Arguments</key>
                 <dict>
                     <key>re_pattern</key>
-                    <string>href="(https://sourceforge.net/projects/xampp/files/XAMPP%20Mac%20OS%20X/([0-9]+(.[0-9]+)+)/xampp-osx-([0-9]+(.[0-9]+)+)-\d-installer.dmg)"</string>
+                    <string>href="(http://downloads\.sourceforge\.net/project/xampp/XAMPP%20Mac%20OS%20X/(%PHP_VERSION%\.[0-9]+)/xampp-osx-arm64-([0-9]+(\.[0-9]+)+)-[0-9]+-installer\.dmg)"</string>
                     <key>result_output_var_name</key>
                     <string>match</string>
                     <key>url</key>

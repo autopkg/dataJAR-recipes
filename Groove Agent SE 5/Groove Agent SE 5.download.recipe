@@ -19,11 +19,11 @@
             <key>Arguments</key>
             <dict>
                 <key>re_pattern</key>
-                <string>(https://download\.steinberg\.net/automated_updates/sda_downloads/([A-Za-z0-9]+(-[A-Za-z0-9]+)+)/GrooveAgent_SE_([A-Za-z0-9]+(\.[A-Za-z0-9]+)+)_Installer_mac\.dmg)</string>
+                <string>(https://download\.steinberg\.net/automated_updates/sda_downloads/([A-Za-z0-9]+(-[A-Za-z0-9]+)+)/GrooveAgent_SE_(5(\.[0-9]+)+)_Installer_mac\.dmg)</string>
                 <key>result_output_var_name</key>
                 <string>match</string>
                 <key>url</key>
-                <string>https://o.steinberg.net/index.php?id=15224&amp;L=1</string>
+                <string>https://download.steinberg.net/downloads/software/groove-agent-se-5.html</string>
             </dict>
             <key>Processor</key>
             <string>URLTextSearcher</string>
