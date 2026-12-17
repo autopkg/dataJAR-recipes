@@ -34,51 +34,94 @@
             </array>
             <key>unattended_install</key>
             <true/>
+            <key>unattended_uninstall</key>
+            <true/>
             <key>uninstall_method</key>
             <string>uninstall_script</string>
             <key>uninstall_script</key>
             <string>#!/bin/zsh --no-rcs
 
-# Non-interactive replacement for the vendor uninstaller at
-# /Library/spyder-6/uninstall-spyder.sh (installed by the Spyder pkg). The
-# vendor script needs a Terminal with sudo, so it cannot be used here. It
-# quits Spyder, removes the shell startup entries, the apps and the install.
-# Compare against that script if the vendor uninstall behaviour changes.
+# Non-interactive replacement for the vendor pkg's uninstall-spyder.sh, which
+# needs an interactive Terminal and so cannot be run by Munki. It asks Spyder
+# to quit as the console user and terminates it if it is still running, removes
+# the first Spyder block from /etc/zshrc and /etc/bashrc, removes the apps and
+# /Library/spyder-6, and forgets the package receipts. It exits 1 listing
+# anything left behind (files, shell entries, receipts or running processes).
+# The vendor script is deleted with the install; to compare against it, read
+# spyder-6/uninstall-spyder.sh in the pkg payload or on a fresh install.
 prefix="/Library/spyder-6"
+app_path="/Applications/Spyder 6.app"
+running_pattern="^($prefix|$app_path)/"
 marker_start="# &gt;&gt;&gt; Added by Spyder &gt;&gt;&gt;"
 marker_end="# &lt;&lt;&lt; Added by Spyder &lt;&lt;&lt;"
+rc_files=(/etc/zshrc /etc/bashrc)
+targets=("$app_path" "/Applications/Spyder 6 Uninstaller.app" "$prefix")
+failed=()
 
-if [[ -d "$prefix" ]]; then
-    /usr/bin/pkill -f "$prefix/" 2&gt;/dev/null
-    /bin/sleep 2
-    /usr/bin/pkill -9 -f "$prefix/" 2&gt;/dev/null
+if /usr/bin/pgrep -f "$running_pattern" &gt; /dev/null; then
+    console_user=$(/usr/bin/stat -f%Su /dev/console)
+    if [[ -n "$console_user" &amp;&amp; "$console_user" != "root" &amp;&amp; "$console_user" != "loginwindow" ]]; then
+        if ! /bin/launchctl asuser "$(/usr/bin/id -u "$console_user")" /usr/bin/osascript -e "quit app \"$app_path\"" 2&gt;/dev/null; then
+            echo "WARN: could not ask Spyder to quit gracefully" &gt;&amp;2
+        fi
+        for attempt in {1..10}; do
+            /usr/bin/pgrep -f "$running_pattern" &gt; /dev/null || break
+            /bin/sleep 1
+        done
+    fi
+    if /usr/bin/pgrep -f "$running_pattern" &gt; /dev/null; then
+        echo "WARN: Spyder still running, terminating it" &gt;&amp;2
+        /usr/bin/pkill -f "$running_pattern"
+        /bin/sleep 2
+        /usr/bin/pkill -9 -f "$running_pattern"
+    fi
 fi
 
-for rc_file in /etc/zshrc /etc/bashrc; do
-    if [[ -f "$rc_file" ]] &amp;&amp; /usr/bin/grep -qF "$marker_start" "$rc_file"; then
-        /usr/bin/sed -i.spyder-bak -e "/$marker_start/,/$marker_end/d" "$rc_file"
-        /bin/rm -f "$rc_file.spyder-bak"
+for rc_file in $rc_files; do
+    [[ -f "$rc_file" ]] || continue
+    block=$(/usr/bin/awk -v s="$marker_start" -v e="$marker_end" 'index($0, s) &amp;&amp; !st { st = NR } st &amp;&amp; index($0, e) { print st "," NR; exit }' "$rc_file")
+    [[ -n "$block" ]] || continue
+    rc_target=$(/usr/bin/readlink -f "$rc_file")
+    rc_target=${rc_target:-$rc_file}
+    if /usr/bin/sed -i.spyder-bak -e "${block}d" "$rc_target"; then
+        /bin/rm -f "$rc_target.spyder-bak"
     fi
 done
 
-for app_path in "/Applications/Spyder 6.app" "/Applications/Spyder 6 Uninstaller.app"; do
-    if [[ -d "$app_path" &amp;&amp; ! -L "$app_path" ]]; then
-        /bin/rm -rf "$app_path"
+for target in $targets; do
+    if [[ -e "$target" || -L "$target" ]]; then
+        /bin/rm -rf "$target"
     fi
 done
-
-if [[ -d "$prefix" &amp;&amp; ! -L "$prefix" ]]; then
-    /bin/rm -rf "$prefix"
-fi
 
 for pkg_id in $(/usr/sbin/pkgutil --pkgs | /usr/bin/grep '^org\.spyder-ide\.Spyder\.pkg\.'); do
-    if /usr/sbin/pkgutil --pkg-info "$pkg_id" &amp;&gt; /dev/null; then
-        /usr/sbin/pkgutil --forget "$pkg_id"
-    fi
+    /usr/sbin/pkgutil --forget "$pkg_id"
 done
 
-if [[ -e "/Applications/Spyder 6.app" || -e "$prefix" ]]; then
-    echo "ERROR: Spyder files are still present after uninstall"
+for attempt in {1..5}; do
+    /usr/bin/pgrep -f "$running_pattern" &gt; /dev/null || break
+    /bin/sleep 1
+done
+
+for target in $targets; do
+    if [[ -e "$target" || -L "$target" ]]; then
+        failed+=("$target")
+    fi
+done
+for rc_file in $rc_files; do
+    if [[ -f "$rc_file" ]] &amp;&amp; /usr/bin/grep -qF "$marker_start" "$rc_file"; then
+        failed+=("unterminated or duplicate Spyder block in $rc_file, edit it manually")
+    fi
+done
+if /usr/sbin/pkgutil --pkgs | /usr/bin/grep -q '^org\.spyder-ide\.Spyder\.pkg\.'; then
+    failed+=("Spyder package receipts")
+fi
+if /usr/bin/pgrep -f "$running_pattern" &gt; /dev/null; then
+    failed+=("running Spyder processes")
+fi
+
+if (( ${#failed} )); then
+    echo "ERROR: could not remove: ${(j:; :)failed}" &gt;&amp;2
     exit 1
 fi
 
