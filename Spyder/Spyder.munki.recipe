@@ -34,6 +34,56 @@
             </array>
             <key>unattended_install</key>
             <true/>
+            <key>uninstall_method</key>
+            <string>uninstall_script</string>
+            <key>uninstall_script</key>
+            <string>#!/bin/zsh --no-rcs
+
+# Non-interactive replacement for the vendor uninstaller at
+# /Library/spyder-6/uninstall-spyder.sh (installed by the Spyder pkg). The
+# vendor script needs a Terminal with sudo, so it cannot be used here. It
+# quits Spyder, removes the shell startup entries, the apps and the install.
+# Compare against that script if the vendor uninstall behaviour changes.
+prefix="/Library/spyder-6"
+marker_start="# &gt;&gt;&gt; Added by Spyder &gt;&gt;&gt;"
+marker_end="# &lt;&lt;&lt; Added by Spyder &lt;&lt;&lt;"
+
+if [[ -d "$prefix" ]]; then
+    /usr/bin/pkill -f "$prefix/" 2&gt;/dev/null
+    /bin/sleep 2
+    /usr/bin/pkill -9 -f "$prefix/" 2&gt;/dev/null
+fi
+
+for rc_file in /etc/zshrc /etc/bashrc; do
+    if [[ -f "$rc_file" ]] &amp;&amp; /usr/bin/grep -qF "$marker_start" "$rc_file"; then
+        /usr/bin/sed -i.spyder-bak -e "/$marker_start/,/$marker_end/d" "$rc_file"
+        /bin/rm -f "$rc_file.spyder-bak"
+    fi
+done
+
+for app_path in "/Applications/Spyder 6.app" "/Applications/Spyder 6 Uninstaller.app"; do
+    if [[ -d "$app_path" &amp;&amp; ! -L "$app_path" ]]; then
+        /bin/rm -rf "$app_path"
+    fi
+done
+
+if [[ -d "$prefix" &amp;&amp; ! -L "$prefix" ]]; then
+    /bin/rm -rf "$prefix"
+fi
+
+for pkg_id in $(/usr/sbin/pkgutil --pkgs | /usr/bin/grep '^org\.spyder-ide\.Spyder\.pkg\.'); do
+    if /usr/sbin/pkgutil --pkg-info "$pkg_id" &amp;&gt; /dev/null; then
+        /usr/sbin/pkgutil --forget "$pkg_id"
+    fi
+done
+
+if [[ -e "/Applications/Spyder 6.app" || -e "$prefix" ]]; then
+    echo "ERROR: Spyder files are still present after uninstall"
+    exit 1
+fi
+
+exit 0
+</string>
         </dict>
     </dict>
     <key>MinimumVersion</key>
