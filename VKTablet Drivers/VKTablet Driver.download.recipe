@@ -19,7 +19,7 @@
             <key>Arguments</key>
             <dict>
                 <key>re_pattern</key>
-                <string>href=\"https://macdriver\.oss-us-west-1\.aliyuncs\.com/VeikkTablet_Install_([0-9]+(\.[0-9]+)+)\.dmg\"</string>
+                <string>(https://macdriver\.oss-us-west-1\.aliyuncs\.com/VKTabletDriver_Mac([0-9]+(\.[0-9]+)+)\.pkg)</string>
                 <key>result_output_var_name</key>
                 <string>DOWNLOAD_URL</string>
                 <key>url</key>
@@ -32,7 +32,7 @@
             <key>Arguments</key>
             <dict>
                 <key>filename</key>
-                <string>%NAME%.zip</string>
+                <string>%NAME%.pkg</string>
                 <key>url</key>
                 <string>%DOWNLOAD_URL%</string>
             </dict>
@@ -46,15 +46,26 @@
         <dict>
             <key>Arguments</key>
             <dict>
-                <key>archive_path</key>
-                <string>%pathname%</string>
-                <key>destination_path</key>
+                <key>pkgdirs</key>
+                <dict/>
+                <key>pkgroot</key>
                 <string>%RECIPE_CACHE_DIR%/%NAME%</string>
-                <key>purge_destination</key>
-                <true/>
             </dict>
             <key>Processor</key>
-            <string>Unarchiver</string>
+            <string>PkgRootCreator</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>destination_path</key>
+                <string>%RECIPE_CACHE_DIR%/%NAME%/VKTabletDriver.pkg</string>
+                <key>overwrite</key>
+                <true/>
+                <key>source_path</key>
+                <string>%pathname%</string>
+            </dict>
+            <key>Processor</key>
+            <string>Copier</string>
         </dict>
         <dict>
             <key>Arguments</key>

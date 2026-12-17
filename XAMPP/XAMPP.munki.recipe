@@ -3,7 +3,7 @@
 <plist version="1.0">
 <dict>
     <key>Description</key>
-    <string>Downloads the latest version of XAMPP and imports into Munki</string>
+    <string>Downloads the latest version of XAMPP (Apple Silicon only, Apache Friends no longer publish an Intel build) and imports into Munki.</string>
     <key>Identifier</key>
     <string>com.github.dataJAR-recipes.munki.XAMPP</string>
     <key>Input</key>
@@ -26,6 +26,10 @@
             <string>XAMPP</string>
             <key>name</key>
             <string>%NAME%</string>
+            <key>supported_architectures</key>
+            <array>
+                <string>arm64</string>
+            </array>
             <key>unattended_install</key>
             <true/>
             <key>unattended_uninstall</key>

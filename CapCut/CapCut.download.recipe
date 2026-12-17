@@ -32,7 +32,7 @@ i.e.: `-k REGION=US`</string>
             <key>Arguments</key>
             <dict>
                 <key>re_pattern</key>
-                <string>"lastest_stable_url"\s*:\s*"(https://[^"]+/CapCut_[0-9_]+_capcutpc_0_creatortool\.dmg)"</string>
+                <string>"lastest_stable_url"\s*:\s*"(https://[^"]+/CapCut_[0-9_]+_capcutpc_0_creatortool(?:_nosandbox)?\.dmg)"</string>
                 <key>result_output_var_name</key>
                 <string>url</string>
                 <key>url</key>

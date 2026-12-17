@@ -12,14 +12,14 @@
         <string>DJIAssistant2EnterpriseSeries</string>
     </dict>
     <key>MinimumVersion</key>
-    <string>0.6.1</string>
+    <string>1.1</string>
     <key>Process</key>
     <array>
         <dict>
             <key>Arguments</key>
             <dict>
                 <key>re_pattern</key>
-                <string>url":"(https://dl\.djicdn\.com/downloads/dji_assistant/[0-9]+/DJI Assistant 2 \(Enterprise Series\) ([0-9]+(\.[0-9]+)+)\.pkg)"</string>
+                <string>(https://terra-1-g\.djicdn\.com/[0-9a-f]+/[^"\\]+?DJI%20Assistant%202%20\(Enterprise%20Series\)%20[0-9]+(\.[0-9]+)+\.pkg)</string>
                 <key>request_headers</key>
                 <dict>
                     <key>user-agent</key>
@@ -36,21 +36,8 @@
         <dict>
             <key>Arguments</key>
             <dict>
-                <key>find</key>
-                <string> </string>
-                <key>input_string</key>
-                <string>%DOWNLOAD_URL%</string>
-                <key>replace</key>
-                <string>%20</string>
-            </dict>
-            <key>Processor</key>
-            <string>com.github.homebysix.FindAndReplace/FindAndReplace</string>
-        </dict>
-        <dict>
-            <key>Arguments</key>
-            <dict>
                 <key>url</key>
-                <string>%output_string%</string>
+                <string>%DOWNLOAD_URL%</string>
             </dict>
             <key>Processor</key>
             <string>URLDownloader</string>
