@@ -19,7 +19,7 @@
             <key>Arguments</key>
             <dict>
                 <key>re_pattern</key>
-                <string>href=\"(/files/download/software/[A-Za-z0-9]+/[A-Za-z0-9]+/ql_edt[0-9]+_mac\.zip)\"</string>
+                <string>data-downloadid="([0-9]+)"</string>
                 <key>request_headers</key>
                 <dict>
                     <key>Accept</key>
@@ -32,9 +32,9 @@
                     <string>Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4.1 Safari/605.1.15</string>
                 </dict>
                 <key>result_output_var_name</key>
-                <string>DOWNLOAD_URL</string>
+                <string>download_id</string>
                 <key>url</key>
-                <string>https://usa.yamaha.com/support/updates/ql_edt_mac.html</string>
+                <string>https://usa.yamaha.com/support/updates/ql-edt-mac.html</string>
             </dict>
             <key>Processor</key>
             <string>URLTextSearcher</string>
@@ -49,7 +49,7 @@
                     <key>Accept</key>
                     <string>text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8</string>
                     <key>Referer</key>
-                    <string>https://usa.yamaha.com/support/updates/ql_edt_mac.html</string>
+                    <string>https://usa.yamaha.com/support/updates/ql-edt-mac.html</string>
                     <key>Sec-Fetch-Dest</key>
                     <string>document</string>
                     <key>Sec-Fetch-Mode</key>
@@ -60,7 +60,7 @@
                     <string>Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.2 Safari/605.1.15</string>
                 </dict>
                 <key>url</key>
-                <string>https://usa.yamaha.com%DOWNLOAD_URL%</string>
+                <string>https://usa.yamaha.com/download/files/%download_id%/</string>
             </dict>
             <key>Processor</key>
             <string>URLDownloader</string>
@@ -85,14 +85,14 @@
         <dict>
             <key>Arguments</key>
             <dict>
-                <key>input_path</key>
-                <string>%RECIPE_CACHE_DIR%/%NAME%/*/Install QL Editor*.pkg</string>
                 <key>expected_authority_names</key>
                 <array>
                     <string>Developer ID Installer: Yamaha Corporation (5LE7A8CF65)</string>
                     <string>Developer ID Certification Authority</string>
                     <string>Apple Root CA</string>
                 </array>
+                <key>input_path</key>
+                <string>%RECIPE_CACHE_DIR%/%NAME%/*/Install QL Editor*.pkg</string>
             </dict>
             <key>Processor</key>
             <string>CodeSignatureVerifier</string>
