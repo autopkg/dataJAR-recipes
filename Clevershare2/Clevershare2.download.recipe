@@ -2,6 +2,8 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+    <key>Comment</key>
+    <string>From 5.14 the Mac client is signed by Guangzhou Shirui Electronics (CVTE), bundle ID com.cvte.clevershare.mac, Team ID P76M9BE8DQ. Earlier builds (5.7.1 and before) were signed by Sahara Presentation Systems PLC, bundle ID com.clevertouch.clevershare2, Team ID LHZP4ZQ39M. No release notes or announcement explaining the change could be found.</string>
     <key>Description</key>
     <string>Downloads the latest version of Clevershare2.</string>
     <key>Identifier</key>
@@ -47,7 +49,7 @@
                 <key>input_path</key>
                 <string>%RECIPE_CACHE_DIR%/downloads/%NAME%.dmg/Clevershare.app</string>
                 <key>requirement</key>
-                <string>identifier "com.clevertouch.clevershare2" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = LHZP4ZQ39M</string>
+                <string>identifier "com.cvte.clevershare.mac" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = P76M9BE8DQ</string>
                 <key>strict_verification</key>
                 <true/>
             </dict>
