@@ -1,0 +1,169 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Comment</key>
+    <string>Imports Lansweeper LsAgent into Munki.</string>
+    <key>Description</key>
+    <string>Imports the Lansweeper LsAgent package into Munki.
+
+The package needs the agent settings (AgentKey and/or Server and Port) from the managed preferences domain com.lansweeper.lsagent, see the pkg recipe Description. Deploy that settings profile before the package is installed.
+
+The minimum_os_version is scraped from the "macOS NN or higher" line in the Mac section of the Lansweeper LsAgent installation requirements page. This is a deliberate departure from the usual derive_minimum_os_version approach: the installer binaries only report the installer's own requirement, not the agent's. The match stops at the next "requirements for" heading, so the recipe fails, rather than guessing, if the wording of the Mac line changes.
+
+An installcheck_script installs when /Applications/LansweeperAgent is missing or the installed package receipt is older than the imported version, so an agent removed outside Munki is reinstalled. An agent installed outside Munki, with no package receipt, is also installed over (the Lansweeper installer keeps the existing settings).
+
+The supported_architectures value is derived from DOWNLOAD_ARCH in the download recipe, so there is only one variable to set:
+For Intel use: "x64" in the DOWNLOAD_ARCH variable (supported_architectures becomes x86_64)
+For Apple Silicon use: "arm64" in the DOWNLOAD_ARCH variable (default)</string>
+    <key>Identifier</key>
+    <string>com.github.dataJAR-recipes.munki.Lansweeper LsAgent</string>
+    <key>Input</key>
+    <dict>
+        <key>NAME</key>
+        <string>LansweeperLsAgent</string>
+        <key>MUNKI_REPO_SUBDIR</key>
+        <string>apps/%NAME%</string>
+        <key>pkginfo</key>
+        <dict>
+            <key>blocking_applications</key>
+            <array/>
+            <key>catalogs</key>
+            <array>
+                <string>testing</string>
+            </array>
+            <key>description</key>
+            <string>LsAgent is the Lansweeper Classic scanning agent. It collects an inventory of the Mac it is installed on and sends it to your Lansweeper scanning server, directly or through the Lansweeper cloud relay.</string>
+            <key>developer</key>
+            <string>Lansweeper</string>
+            <key>display_name</key>
+            <string>Lansweeper LsAgent</string>
+            <key>name</key>
+            <string>%NAME%</string>
+            <key>unattended_install</key>
+            <true/>
+            <key>unattended_uninstall</key>
+            <true/>
+            <key>uninstall_method</key>
+            <string>uninstall_script</string>
+            <key>uninstall_script</key>
+            <string>#!/bin/zsh --no-rcs
+# Uninstall script for Lansweeper LsAgent
+agent_dir="/Applications/LansweeperAgent"
+uninstaller="${agent_dir}/uninstall.app/Contents/MacOS/installbuilder.sh"
+
+if [[ -d "${agent_dir}" ]]; then
+    if [[ ! -x "${uninstaller}" ]]; then
+        print -u2 "LsAgent uninstaller not found at ${uninstaller}"
+        exit 1
+    fi
+    "${uninstaller}" --mode unattended || exit 1
+    if [[ -d "${agent_dir}" ]]; then
+        print -u2 "LsAgent uninstaller reported success but ${agent_dir} still exists"
+        exit 1
+    fi
+fi
+
+/bin/rm -rf /usr/local/lsagent-installer
+if /usr/sbin/pkgutil --pkg-info "%PKG_ID%" &amp;&gt; /dev/null; then
+    /usr/sbin/pkgutil --forget "%PKG_ID%" || true
+fi</string>
+        </dict>
+    </dict>
+    <key>MinimumVersion</key>
+    <string>2.7.6</string>
+    <key>ParentRecipe</key>
+    <string>com.github.dataJAR-recipes.pkg.Lansweeper LsAgent</string>
+    <key>Process</key>
+    <array>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>find</key>
+                <string>x64</string>
+                <key>input_string</key>
+                <string>%DOWNLOAD_ARCH%</string>
+                <key>replace</key>
+                <string>x86_64</string>
+                <key>result_output_var_name</key>
+                <string>supported_arch</string>
+            </dict>
+            <key>Processor</key>
+            <string>FindAndReplace</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>re_pattern</key>
+                <string>(?is)requirements for Mac(?:(?!requirements for).)*?macOS ([0-9]+(?:\.[0-9]+)*)[^&lt;\n]{0,40}?or (?:higher|later)</string>
+                <key>result_output_var_name</key>
+                <string>min_os_ver</string>
+                <key>url</key>
+                <string>https://docs.lansweeper.com/classic/docs/lsagent-installation-requirements</string>
+            </dict>
+            <key>Processor</key>
+            <string>URLTextSearcher</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>additional_pkginfo</key>
+                <dict>
+                    <key>installcheck_script</key>
+                    <string>#!/bin/zsh --no-rcs
+# Install check for LsAgent: exit 0 to install, exit 1 if the installed version is current
+if [[ ! -d "/Applications/LansweeperAgent" ]]; then
+    exit 0
+fi
+
+installed_version=$(/usr/sbin/pkgutil --pkg-info "%PKG_ID%" 2&gt;/dev/null | /usr/bin/awk '/^version:/ {print $2; exit}')
+if [[ -z "${installed_version}" ]]; then
+    print -u2 "No %PKG_ID% receipt found"
+    exit 0
+fi
+
+lowest=$(print -l "%version%" "${installed_version}" | /usr/bin/sort -V | /usr/bin/head -n 1)
+if [[ "${lowest}" == "%version%" ]]; then
+    exit 1
+fi
+print -u2 "Installed LsAgent ${installed_version} is older than %version%"
+exit 0</string>
+                    <key>minimum_os_version</key>
+                    <string>%min_os_ver%</string>
+                    <key>supported_architectures</key>
+                    <array>
+                        <string>%supported_arch%</string>
+                    </array>
+                    <key>version</key>
+                    <string>%version%</string>
+                </dict>
+            </dict>
+            <key>Processor</key>
+            <string>MunkiPkginfoMerger</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>pkg_path</key>
+                <string>%pkg_path%</string>
+                <key>repo_subdirectory</key>
+                <string>%MUNKI_REPO_SUBDIR%</string>
+            </dict>
+            <key>Processor</key>
+            <string>MunkiImporter</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>path_list</key>
+                <array>
+                    <string>%RECIPE_CACHE_DIR%/pkg_root</string>
+                    <string>%RECIPE_CACHE_DIR%/scripts</string>
+                </array>
+            </dict>
+            <key>Processor</key>
+            <string>PathDeleter</string>
+        </dict>
+    </array>
+</dict>
+</plist>

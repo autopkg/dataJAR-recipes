@@ -1,0 +1,196 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Comment</key>
+    <string>Creates a macOS installer package that runs the Lansweeper LsAgent installer unattended.</string>
+    <key>Description</key>
+    <string>Creates a macOS installer package for the Lansweeper Classic scanning agent (LsAgent).
+
+The DMG only contains an InstallBuilder installer app, so the package stages that app in /usr/local/lsagent-installer and its postinstall script runs it with --mode unattended, then removes the staged installer after a successful run (a failed install leaves it in place). The postinstall counts the run as successful only if the installer exits 0 and has written at least one file under /Applications/LansweeperAgent since it started (a file modification time check, still to be confirmed on a real Mac for upgrades and same-version reinstalls). LsAgent itself installs to /Applications/LansweeperAgent.
+
+The postinstall script reads the agent settings from the managed preferences plist /Library/Managed Preferences/com.lansweeper.lsagent.plist, which should be delivered by an MDM custom settings profile for the com.lansweeper.lsagent domain. Supported keys:
+AgentKey - the Lansweeper cloud relay authentication key (string)
+Server - the Lansweeper scanning server name or IP address (string)
+Port - the scanning server listen port, 9524 by default (string or integer); only used together with Server
+At least AgentKey, or Server, is required. The installation fails with an error if the plist is missing, invalid or has neither, so on a newly enrolled Mac an unattended install fails (and is retried) until the profile has arrived. No key or server address is stored in the package.
+
+The relay key is passed to the installer as a --agentkey argument, so it is visible in the process list to local users for the few seconds the installer runs.
+
+The architecture is set by DOWNLOAD_ARCH in the parent download recipe. The package version is the installer app version, which matches the LsAgent version.</string>
+    <key>Identifier</key>
+    <string>com.github.dataJAR-recipes.pkg.Lansweeper LsAgent</string>
+    <key>Input</key>
+    <dict>
+        <key>NAME</key>
+        <string>LansweeperLsAgent</string>
+        <key>PKG_ID</key>
+        <string>com.lansweeper.lsagent.installer</string>
+    </dict>
+    <key>MinimumVersion</key>
+    <string>2.7.6</string>
+    <key>ParentRecipe</key>
+    <string>com.github.dataJAR-recipes.download.Lansweeper LsAgent</string>
+    <key>Process</key>
+    <array>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>input_plist_path</key>
+                <string>%pathname%/LsAgent-osx-%DOWNLOAD_ARCH%.app/Contents/Info.plist</string>
+                <key>plist_version_key</key>
+                <string>CFBundleShortVersionString</string>
+            </dict>
+            <key>Processor</key>
+            <string>Versioner</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>pkgdirs</key>
+                <dict>
+                    <key>usr</key>
+                    <string>0755</string>
+                    <key>usr/local</key>
+                    <string>0755</string>
+                    <key>usr/local/lsagent-installer</key>
+                    <string>0755</string>
+                </dict>
+                <key>pkgroot</key>
+                <string>%RECIPE_CACHE_DIR%/pkg_root</string>
+            </dict>
+            <key>Processor</key>
+            <string>PkgRootCreator</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>pkgdirs</key>
+                <dict/>
+                <key>pkgroot</key>
+                <string>%RECIPE_CACHE_DIR%/scripts</string>
+            </dict>
+            <key>Processor</key>
+            <string>PkgRootCreator</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>destination_path</key>
+                <string>%RECIPE_CACHE_DIR%/pkg_root/usr/local/lsagent-installer/LsAgent-osx-%DOWNLOAD_ARCH%.app</string>
+                <key>overwrite</key>
+                <string>true</string>
+                <key>source_path</key>
+                <string>%pathname%/LsAgent-osx-%DOWNLOAD_ARCH%.app</string>
+            </dict>
+            <key>Processor</key>
+            <string>Copier</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>file_content</key>
+                <string>#!/bin/zsh --no-rcs
+# Post-install script: run the staged LsAgent installer unattended, using the
+# settings from the managed preferences plist (com.lansweeper.lsagent)
+installer_dir="/usr/local/lsagent-installer"
+installer="${installer_dir}/LsAgent-osx-%DOWNLOAD_ARCH%.app/Contents/MacOS/installbuilder.sh"
+prefs="/Library/Managed Preferences/com.lansweeper.lsagent"
+
+if [[ ! -x "${installer}" ]]; then
+    print -u2 "LsAgent installer not found at ${installer}"
+    exit 1
+fi
+
+if [[ ! -e "${prefs}.plist" ]]; then
+    print -u2 "${prefs}.plist not found, deploy the com.lansweeper.lsagent settings profile first"
+    exit 1
+fi
+if ! lint_output=$(/usr/bin/plutil -lint "${prefs}.plist" 2&gt;&amp;1); then
+    print -u2 "${prefs}.plist is not a valid plist: ${lint_output}"
+    exit 1
+fi
+
+agent_key=$(/usr/bin/defaults read "${prefs}" AgentKey 2&gt;/dev/null)
+server=$(/usr/bin/defaults read "${prefs}" Server 2&gt;/dev/null)
+port=$(/usr/bin/defaults read "${prefs}" Port 2&gt;/dev/null)
+
+if [[ -z "${agent_key}" &amp;&amp; -z "${server}" ]]; then
+    print -u2 "No AgentKey or Server found in ${prefs}.plist, check the com.lansweeper.lsagent settings profile"
+    exit 1
+fi
+
+args=(--mode unattended)
+if [[ -n "${agent_key}" ]]; then
+    args+=(--agentkey "${agent_key}")
+fi
+if [[ -n "${server}" ]]; then
+    args+=(--server "${server}")
+    if [[ -n "${port}" ]]; then
+        args+=(--port "${port}")
+    fi
+fi
+
+marker=$(/usr/bin/mktemp) || exit 1
+"${installer}" "${args[@]}" || { /bin/rm -f "${marker}"; exit 1; }
+
+# An upgrade leaves the folder in place, so look for files the installer wrote just now
+if ! newer=$(/usr/bin/find /Applications/LansweeperAgent -newer "${marker}" -print -quit); then
+    /bin/rm -f "${marker}"
+    print -u2 "Could not check /Applications/LansweeperAgent after the LsAgent install"
+    exit 1
+fi
+if [[ -z "${newer}" ]]; then
+    /bin/rm -f "${marker}"
+    print -u2 "LsAgent installer reported success but wrote nothing under /Applications/LansweeperAgent"
+    exit 1
+fi
+
+/bin/rm -f "${marker}"
+/bin/rm -rf "${installer_dir}"</string>
+                <key>file_mode</key>
+                <string>0755</string>
+                <key>file_path</key>
+                <string>%RECIPE_CACHE_DIR%/scripts/postinstall</string>
+            </dict>
+            <key>Processor</key>
+            <string>FileCreator</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>pkg_request</key>
+                <dict>
+                    <key>chown</key>
+                    <array>
+                        <dict>
+                            <key>group</key>
+                            <string>wheel</string>
+                            <key>path</key>
+                            <string>usr/local/lsagent-installer</string>
+                            <key>user</key>
+                            <string>root</string>
+                        </dict>
+                    </array>
+                    <key>id</key>
+                    <string>%PKG_ID%</string>
+                    <key>options</key>
+                    <string>purge_ds_store</string>
+                    <key>pkgdir</key>
+                    <string>%RECIPE_CACHE_DIR%</string>
+                    <key>pkgname</key>
+                    <string>%NAME%-%DOWNLOAD_ARCH%-%version%</string>
+                    <key>pkgroot</key>
+                    <string>%RECIPE_CACHE_DIR%/pkg_root</string>
+                    <key>scripts</key>
+                    <string>%RECIPE_CACHE_DIR%/scripts</string>
+                    <key>version</key>
+                    <string>%version%</string>
+                </dict>
+            </dict>
+            <key>Processor</key>
+            <string>PkgCreator</string>
+        </dict>
+    </array>
+</dict>
+</plist>

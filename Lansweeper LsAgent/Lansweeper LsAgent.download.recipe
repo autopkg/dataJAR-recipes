@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Comment</key>
+    <string>Downloads the latest Lansweeper LsAgent installer DMG for the architecture set in DOWNLOAD_ARCH. The arm64 value maps to the lsagent-mac-arm64 URL and x64 to the bare lsagent-mac URL; any other value fails to download.</string>
+    <key>Description</key>
+    <string>Downloads the latest version of the Lansweeper Classic scanning agent (LsAgent) for macOS and verifies the code signature of the installer app inside the DMG.
+
+To download Apple Silicon use: "arm64" in the DOWNLOAD_ARCH variable
+To download Intel use: "x64" in the DOWNLOAD_ARCH variable</string>
+    <key>Identifier</key>
+    <string>com.github.dataJAR-recipes.download.Lansweeper LsAgent</string>
+    <key>Input</key>
+    <dict>
+        <key>DOWNLOAD_ARCH</key>
+        <string>arm64</string>
+        <key>NAME</key>
+        <string>LansweeperLsAgent</string>
+    </dict>
+    <key>MinimumVersion</key>
+    <string>2.7.6</string>
+    <key>Process</key>
+    <array>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>find</key>
+                <string>-x64</string>
+                <key>input_string</key>
+                <string>-%DOWNLOAD_ARCH%</string>
+                <key>replace</key>
+                <string></string>
+                <key>result_output_var_name</key>
+                <string>download_arch_suffix</string>
+            </dict>
+            <key>Processor</key>
+            <string>FindAndReplace</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>filename</key>
+                <string>%NAME%-%DOWNLOAD_ARCH%.dmg</string>
+                <key>url</key>
+                <string>https://content.lansweeper.com/lsagent-mac%download_arch_suffix%/</string>
+            </dict>
+            <key>Processor</key>
+            <string>URLDownloader</string>
+        </dict>
+        <dict>
+            <key>Processor</key>
+            <string>EndOfCheckPhase</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>input_path</key>
+                <string>%pathname%/LsAgent-osx-%DOWNLOAD_ARCH%.app</string>
+                <key>requirement</key>
+                <string>identifier "com.installbuilder.appinstaller" and anchor apple generic and certificate leaf[subject.OU] = "65LX6K7CBA"</string>
+            </dict>
+            <key>Processor</key>
+            <string>CodeSignatureVerifier</string>
+        </dict>
+    </array>
+</dict>
+</plist>
