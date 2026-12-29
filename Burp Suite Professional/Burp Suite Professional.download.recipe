@@ -32,12 +32,22 @@ but no longer affects which binary is downloaded.</string>
         <dict>
             <key>Arguments</key>
             <dict>
+                <key>curl_opts</key>
+                <array>
+                    <string>--data</string>
+                    <string>[{"widgetId":"burp-downloads","parameters":{}}]</string>
+                </array>
                 <key>re_pattern</key>
-                <string>id="CurrentVersion"[^&gt;]*value="([0-9]+(\.[0-9]+)+)"</string>
+                <string>"Version"\s*:\s*"([0-9]+(\.[0-9]+)+)"</string>
+                <key>request_headers</key>
+                <dict>
+                    <key>Content-Type</key>
+                    <string>application/json</string>
+                </dict>
                 <key>result_output_var_name</key>
                 <string>VERSION</string>
                 <key>url</key>
-                <string>https://portswigger.net/burp/releases/professional/latest</string>
+                <string>https://portswigger.net/api/widgets/headless</string>
             </dict>
             <key>Processor</key>
             <string>URLTextSearcher</string>
@@ -45,8 +55,12 @@ but no longer affects which binary is downloaded.</string>
         <dict>
             <key>Arguments</key>
             <dict>
+                <key>curl_opts</key>
+                <array/>
                 <key>filename</key>
                 <string>%NAME%.dmg</string>
+                <key>request_headers</key>
+                <dict/>
                 <key>url</key>
                 <string>https://portswigger.net/burp/releases/download?product=desktop&amp;version=%VERSION%&amp;type=%DOWNLOAD_ARCH%</string>
             </dict>
