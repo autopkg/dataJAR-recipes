@@ -18,6 +18,26 @@
         <dict>
             <key>Arguments</key>
             <dict>
+                <key>warning_message</key>
+                <string>This recipe is no longer functional and has been deprecated.
+
+Apache NetBeans 25 was the last release with a macOS installer (Apache-NetBeans-25.pkg). From NetBeans 26 on, the Apache project publishes only the platform-independent binary zip and the source, and https://downloads.apache.org/netbeans/netbeans-installers/ is now empty. Older installers are kept at https://archive.apache.org/dist/netbeans/netbeans-installers/.</string>
+            </dict>
+            <key>Processor</key>
+            <string>DeprecationWarning</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
+                <key>predicate</key>
+                <string>TRUEPREDICATE</string>
+            </dict>
+            <key>Processor</key>
+            <string>StopProcessingIf</string>
+        </dict>
+        <dict>
+            <key>Arguments</key>
+            <dict>
                 <key>re_pattern</key>
                 <string>href="([0-9]+)/"</string>
                 <key>result_output_var_name</key>
